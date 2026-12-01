@@ -7,7 +7,6 @@ const UPDATE_COMMANDS = new Set([
   'shulker-update',
   'paid-ad-update',
   'giveawayrulesupdate',
-  'partnerupdate',
 ]);
 
 export default {

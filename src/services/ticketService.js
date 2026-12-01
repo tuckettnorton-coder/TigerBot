@@ -126,10 +126,6 @@ function ticketName(user, code, ticket, answers = {}) {
     const amount = cleanChannelPart(answers.win_amount || 'amount');
     return `${host}-${amount}-${code}`.slice(0, 100);
   }
-  if (ticket?.label === 'Partner') {
-    const memberCount = cleanChannelPart(answers.server_member_count || 'members');
-    return `partner-${memberCount}-${code}`.slice(0, 100);
-  }
   if (ticket?.label === 'Building services') return `building-${code}`;
   if (ticket?.label === 'Digging services') return `digging-${code}`;
   if (ticket?.label === 'Support') return `support-${code}`;

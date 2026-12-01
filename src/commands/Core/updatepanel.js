@@ -16,7 +16,6 @@ const UPDATE_BUTTONS = [
   { command: 'shulker-update', label: 'Shulkers', emoji: '📦', style: ButtonStyle.Secondary },
   { command: 'paid-ad-update', label: 'Paid Ads', emoji: '💰', style: ButtonStyle.Primary },
   { command: 'giveawayrulesupdate', label: 'Giveaways', emoji: '🎉', style: ButtonStyle.Success },
-  { command: 'partnerupdate', label: 'Partners', emoji: '🤝', style: ButtonStyle.Success },
 ];
 
 function saveMessageId(messageId, channelId) {

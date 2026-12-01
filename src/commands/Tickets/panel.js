@@ -14,7 +14,7 @@ const TICKET_PANEL_DESCRIPTION = [
   '📋 **Ticket Rules**',
   '• No troll tickets or unnecessary pings to staff.',
   '• Ask your question clearly and right away.',
-  '• Check <#1504948495948452001> <#1513625068239065158> <#1513625388503535657> <#1513629563337441321>',
+  '• Check <#1504948495948452001> <#1513625068239065158> <#1513625388503535657>',
   '  <#1519838464374476991> <#1525901034747330693> <#1545124171502329916> <#1513947221815590932> before opening a ticket.',
   '• Tickets inactive for 1+ days will be closed.',
   '• Fake giveaway claims or trolling will result in a timeout.',
@@ -30,7 +30,6 @@ export default {
     .setDMPermission(false)
     .addSubcommand((sub) => sub.setName('post').setDescription('Post the Tiger Market ticket selection panel'))
     .addSubcommand((sub) => sub.setName('staff').setDescription('Post the Staff application panel'))
-    .addSubcommand((sub) => sub.setName('pm').setDescription('Post the Partner Manager application panel'))
     .addSubcommand((sub) => sub.setName('builder').setDescription('Post the Builder/Digger application panel')),
 
   async execute(interaction) {
@@ -41,12 +40,13 @@ export default {
 
     const subcommand = interaction.options.getSubcommand();
 
+    if (subcommand === 'pm') return interaction.reply({ content: 'This application is no longer available.', ephemeral: true });
     if (subcommand !== 'post') {
       try {
         const { publicPanel } = await import('../Community/modules/tigerApplications.js');
         await interaction.channel.send(publicPanel(subcommand));
         await interaction.reply({
-          content: `✅ ${subcommand === 'staff' ? 'Staff' : subcommand === 'pm' ? 'Partner Manager' : 'Builder/Digger'} application panel posted.`,
+          content: `✅ ${subcommand === 'staff' ? 'Staff' : 'Builder/Digger'} application panel posted.`,
           ephemeral: true,
         });
       } catch (error) {
