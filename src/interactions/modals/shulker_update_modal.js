@@ -14,12 +14,21 @@ export function buildShulkerUpdateModal(fees = DEFAULT_SHULKER_FEES) {
     .addComponents(
       new ActionRowBuilder().addComponents(
         new TextInputBuilder()
-          .setCustomId('service_fee')
-          .setLabel('Service markup (%)')
+          .setCustomId('small_order_price')
+          .setLabel('27–54 shulkers: price per box (M)')
           .setStyle(TextInputStyle.Short)
           .setRequired(true)
-          .setMaxLength(6)
-          .setValue(String(fees.serviceFeePercent)),
+          .setMaxLength(12)
+          .setValue(String(fees.smallOrderPriceM)),
+      ),
+      new ActionRowBuilder().addComponents(
+        new TextInputBuilder()
+          .setCustomId('large_order_price')
+          .setLabel('81+ shulkers: price per box (M)')
+          .setStyle(TextInputStyle.Short)
+          .setRequired(true)
+          .setMaxLength(12)
+          .setValue(String(fees.largeOrderPriceM)),
       ),
       new ActionRowBuilder().addComponents(
         new TextInputBuilder()
@@ -31,6 +40,14 @@ export function buildShulkerUpdateModal(fees = DEFAULT_SHULKER_FEES) {
           .setValue(String(fees.refundFeePercent)),
       ),
     );
+}
+
+function readPriceM(raw, label) {
+  const text = String(raw ?? '').trim().replace(/m$/i, '').trim();
+  if (!/^\d+(?:\.\d{1,2})?$/.test(text) || !Number.isFinite(Number(text))) {
+    throw new Error(`${label} must be a non-negative price in millions, such as 6 or 3.`);
+  }
+  return Number(text);
 }
 
 function readPercent(raw, label) {
@@ -49,12 +66,13 @@ export default {
     }
     try {
       const fees = {
-        serviceFeePercent: readPercent(interaction.fields.getTextInputValue('service_fee'), 'Service markup'),
+        smallOrderPriceM: readPriceM(interaction.fields.getTextInputValue('small_order_price'), '27–54 shulkers price'),
+        largeOrderPriceM: readPriceM(interaction.fields.getTextInputValue('large_order_price'), '81+ shulkers price'),
         refundFeePercent: readPercent(interaction.fields.getTextInputValue('refund_fee'), 'Refund deduction'),
       };
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       await postShulkerService(client, interaction.guildId, fees);
-      await interaction.editReply({ content: `✅ Shulker Service updated. **Markup:** ${fees.serviceFeePercent}% • **Refund fee:** ${fees.refundFeePercent}%. The 1b example was updated automatically.` });
+      await interaction.editReply({ content: `✅ Shulker Service updated. **27–54:** ${fees.smallOrderPriceM}M per box • **81+:** ${fees.largeOrderPriceM}M per box • **Refund fee:** ${fees.refundFeePercent}%.` });
     } catch (error) {
       const payload = { content: `❌ Shulker Service update failed: ${error.message}` };
       if (interaction.deferred || interaction.replied) await interaction.editReply(payload).catch(() => {});

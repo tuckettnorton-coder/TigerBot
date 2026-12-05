@@ -45,3 +45,18 @@ export function patchShulkerDraft(guildId, userId, sessionId, values) {
 export function clearShulkerDraft(guildId, userId) {
   drafts.delete(key(guildId, userId));
 }
+
+export function isValidShulkerQuantity(number) {
+  return Number.isSafeInteger(number) && number >= 27 && number % 27 === 0;
+}
+
+export function getTotalShulkerQuantity(draft) {
+  if (!draft || (!draft.includeInventory && !draft.includeHotbar)) return null;
+  const counts = [
+    ...(draft.includeInventory ? [draft.inventoryAmount] : []),
+    ...(draft.includeHotbar ? [draft.hotbarAmount] : []),
+  ];
+  if (!counts.every(isValidShulkerQuantity)) return null;
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  return Number.isSafeInteger(total) ? total : null;
+}

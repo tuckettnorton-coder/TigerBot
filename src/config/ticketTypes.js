@@ -15,8 +15,9 @@ export const TICKET_TYPES = {
     pingRoles: ['1505252058591138004', '1536860897509900389', '1566201577403064360'],
     welcomeMessage: '{user} Welcome a <@&1536860897509900389> <@&1505252058591138004> <@&1566201577403064360> will get to you shortly.',
     form: [
-      { id: 'inventory_amount', label: 'Inventory shulkers (minimum 27)', required: false },
-      { id: 'hotbar_amount', label: 'Hotbar shulkers (minimum 27)', required: false },
+      { id: 'inventory_amount', label: 'Inventory shulkers (multiples of 27)', required: false },
+      { id: 'hotbar_amount', label: 'Hotbar shulkers (multiples of 27)', required: false },
+      { id: 'total_shulkers', label: 'Total Shulker Boxes', required: false },
       { id: 'primary_type', label: 'Inventory or Hotbar?', required: true },
       { id: 'include_inventory', label: 'Do you want Inventory?', required: true },
       { id: 'include_hotbar', label: 'Do you want Hotbar?', required: true },

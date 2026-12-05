@@ -2,7 +2,7 @@ import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, FileUploadBuilder, LabelBuilder, ModalBuilder,
   StringSelectMenuBuilder, StringSelectMenuOptionBuilder, TextInputBuilder, TextInputStyle,
 } from 'discord.js';
-import { getShulkerDraft, patchShulkerDraft } from '../../utils/shulkerDrafts.js';
+import { getShulkerDraft, patchShulkerDraft, getTotalShulkerQuantity } from '../../utils/shulkerDrafts.js';
 import { ticketCancelRow } from '../../utils/ticketEphemeral.js';
 
 function selectionRow(step, sessionId, placeholder, choices) {
@@ -126,7 +126,7 @@ export default {
         includeHotbar: draft.primary === 'hotbar' || (draft.primary === 'inventory' && extra),
       });
       return interaction.update({
-        content: '### 📦 Shulker Service Quantities\nEnter an amount for each selected option. **Minimum 27 shulkers per Inventory or Hotbar order.**',
+        content: '### 📦 Shulker Service Quantities\nEnter an amount for each selected option. **Each selected amount must be a multiple of 27 (27, 54, 81, 108, etc.).**',
         components: [
           new ActionRowBuilder().addComponents(
             new ButtonBuilder()
@@ -140,10 +140,8 @@ export default {
     }
 
     if (step === 'reminder') {
-      if (!draft.amountsComplete
-        || (draft.includeInventory && (!Number.isSafeInteger(draft.inventoryAmount) || draft.inventoryAmount < 27))
-        || (draft.includeHotbar && (!Number.isSafeInteger(draft.hotbarAmount) || draft.hotbarAmount < 27))) {
-        return interaction.reply({ content: '❌ Enter at least 27 shulkers for every selected option before uploading screenshots.', ephemeral: true });
+      if (!draft.amountsComplete || getTotalShulkerQuantity(draft) === null) {
+        return interaction.reply({ content: '❌ Enter a multiple of 27 shulkers (27, 54, 81, 108, etc.) for every selected option before uploading screenshots.', ephemeral: true });
       }
       const answer = interaction.values?.[0];
       if (!draft.primary || !['yes', 'no'].includes(answer)) {

@@ -1,6 +1,6 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from 'discord.js';
 import { createTicketChannel, logTicket } from '../../services/ticketService.js';
-import { clearShulkerDraft, getShulkerDraft, patchShulkerDraft } from '../../utils/shulkerDrafts.js';
+import { clearShulkerDraft, getShulkerDraft, patchShulkerDraft, getTotalShulkerQuantity } from '../../utils/shulkerDrafts.js';
 import { getNextShulkerUpload, getShulkerUploadOrder } from '../selectMenus/shulker_service.js';
 import {
   clearTicketEphemeral, clearTicketEphemeralLater, registerTicketEphemeral,
@@ -92,14 +92,14 @@ export default {
       }
 
       draft.completing = true;
-      if (!draft.amountsComplete
-        || (draft.includeInventory && (!Number.isSafeInteger(draft.inventoryAmount) || draft.inventoryAmount < 27))
-        || (draft.includeHotbar && (!Number.isSafeInteger(draft.hotbarAmount) || draft.hotbarAmount < 27))) {
-        throw new Error('Each selected option requires a quantity of at least 27 shulkers.');
+      const totalShulkers = getTotalShulkerQuantity(draft);
+      if (!draft.amountsComplete || totalShulkers === null) {
+        throw new Error('Each selected option requires a multiple of 27 shulkers (27, 54, 81, 108, etc.). Please start a new form if your amounts are invalid.');
       }
       const answers = {
         inventory_amount: draft.includeInventory ? String(draft.inventoryAmount) : undefined,
         hotbar_amount: draft.includeHotbar ? String(draft.hotbarAmount) : undefined,
+        total_shulkers: String(totalShulkers),
         primary_type: draft.primary === 'inventory' ? 'Inventory' : 'Hotbar',
         include_inventory: draft.includeInventory ? 'Yes' : 'No',
         include_hotbar: draft.includeHotbar ? 'Yes' : 'No',

@@ -3,24 +3,27 @@ import assert from 'node:assert/strict';
 import { formatShulkerServiceMessage } from '../src/commands/Utility/shulker-update.js';
 import { TICKET_TYPES } from '../src/config/ticketTypes.js';
 import { buildShulkerUploadModal, getNextShulkerUpload, getShulkerUploadOrder, primaryShulkerRow } from '../src/interactions/selectMenus/shulker_service.js';
-import { startShulkerDraft, patchShulkerDraft, clearShulkerDraft } from '../src/utils/shulkerDrafts.js';
+import { startShulkerDraft, patchShulkerDraft, clearShulkerDraft, getTotalShulkerQuantity } from '../src/utils/shulkerDrafts.js';
 import { buildShulkerAmountsModal, parseShulkerQuantity } from '../src/interactions/modals/shulker_service_quantity.js';
 
-test('Shulker Service example updates automatically for every service fee', () => {
-  for (const [fee, total] of [[10, '1.1b'], [20, '1.2b'], [30, '1.3b'], [40, '1.4b']]) {
-    const message = formatShulkerServiceMessage({ serviceFeePercent: fee, refundFeePercent: 10 });
-    assert.match(message, new RegExp(`add ${fee}% to that price`));
-    assert.ok(message.includes(`the total would be ${total}`));
-  }
+test('Shulker Service uses the new fixed per-box pricing tiers and refund policy by default', () => {
+  const message = formatShulkerServiceMessage({ serviceFeePercent: 30, refundFeePercent: 10 });
+  assert.ok(message.includes('**27–54 Shulkers:** 6M per shulker box.'));
+  assert.ok(message.includes('**81+ Shulkers:** 3M per shulker box.'));
+  assert.ok(message.includes('Orders must be in multiples of 27'));
+  assert.ok(message.includes('do not include the cost of materials'));
+  assert.ok(message.includes('a **10% fee** will be deducted'));
+  assert.ok(message.includes('within 48 hours'));
+  assert.ok(message.includes('NO refunds will be issued'));
+  assert.ok(message.includes('WE NEVER GO FIRST'));
+  assert.ok(!message.includes('add 30%'));
 });
 
-test('Shulker Service refund percentage updates without changing other policy text', () => {
-  const message = formatShulkerServiceMessage({ serviceFeePercent: 30, refundFeePercent: 15 });
+test('Shulker Service update supports changing the two per-box prices and refund fee', () => {
+  const message = formatShulkerServiceMessage({ smallOrderPriceM: 7, largeOrderPriceM: 4, refundFeePercent: 15 });
+  assert.ok(message.includes('**27–54 Shulkers:** 7M per shulker box.'));
+  assert.ok(message.includes('**81+ Shulkers:** 4M per shulker box.'));
   assert.ok(message.includes('a **15% fee** will be deducted'));
-  assert.ok(message.includes('within 48hrs'));
-  assert.ok(message.includes('NO refunds will be taken'));
-  assert.ok(message.includes('WE NEVER GO FIRST'));
-  assert.ok(message.includes('Min: 27 shulkers'));
 });
 
 test('Shulker Service grants and pings the additional role without modifying Support', () => {
@@ -115,13 +118,15 @@ test('Shulker tickets still show the two exclusive first-choice options', () => 
   assert.equal(primary.components[0].options.length, 2);
 });
 
-test('Each selected shulker type requires its own whole-number quantity of at least 27', () => {
-  for (const invalid of ['0', '1', '26', '1.5', '-27', '27.5', 'twenty seven', '12,34', '']) {
+test('Each selected shulker type requires its own positive multiple of 27', () => {
+  for (const invalid of ['0', '1', '26', '1.5', '-27', '27.5', 'twenty seven', '12,34', '28', '53', '55', '80', '100', '1,000', '']) {
     assert.equal(parseShulkerQuantity(invalid), null);
   }
   assert.equal(parseShulkerQuantity('27'), 27);
   assert.equal(parseShulkerQuantity('54'), 54);
-  assert.equal(parseShulkerQuantity('1,000'), 1000);
+  assert.equal(parseShulkerQuantity('81'), 81);
+  assert.equal(parseShulkerQuantity('108'), 108);
+  assert.equal(parseShulkerQuantity('1,080'), 1080);
 });
 
 test('Quantity modal has one field when only Inventory or only Hotbar is selected', () => {
@@ -140,7 +145,7 @@ test('Quantity modal has one field when only Inventory or only Hotbar is selecte
   }
 });
 
-test('Quantity modal has separate minimum-27 Inventory and Hotbar fields when both are selected', () => {
+test('Quantity modal has separate multiples-of-27 Inventory and Hotbar fields when both are selected', () => {
   for (const primary of ['inventory', 'hotbar']) {
     const draft = { sessionId: 'quantity-both', primary, includeInventory: true, includeHotbar: true };
     const data = buildShulkerAmountsModal(draft).toJSON();
@@ -154,10 +159,21 @@ test('Quantity modal has separate minimum-27 Inventory and Hotbar fields when bo
   }
 });
 
-test('Shulker ticket fields show each selected amount separately', () => {
+test('Shulker ticket fields show each selected amount and the combined total', () => {
   const fields = TICKET_TYPES.shulker_service.form;
   assert.equal(fields.some(field => field.id === 'shulker_count'), false);
   assert.ok(fields.some(field => field.id === 'inventory_amount'));
   assert.ok(fields.some(field => field.id === 'hotbar_amount'));
+  assert.ok(fields.some(field => field.id === 'total_shulkers' && field.label === 'Total Shulker Boxes'));
   assert.equal(fields.at(-1).id, 'ign');
+});
+
+test('Total shulkers combines selected amounts and rejects invalid amounts individually', () => {
+  assert.equal(getTotalShulkerQuantity({ includeInventory: true, inventoryAmount: 27 }), 27);
+  assert.equal(getTotalShulkerQuantity({ includeHotbar: true, hotbarAmount: 54, inventoryAmount: 99 }), 54);
+  assert.equal(getTotalShulkerQuantity({ includeInventory: true, includeHotbar: true, inventoryAmount: 27, hotbarAmount: 54 }), 81);
+  assert.equal(getTotalShulkerQuantity({ includeInventory: true, includeHotbar: true, inventoryAmount: 28, hotbarAmount: 53 }), null);
+  assert.equal(getTotalShulkerQuantity({ includeInventory: true, includeHotbar: true, inventoryAmount: 27, hotbarAmount: 28 }), null);
+  assert.equal(getTotalShulkerQuantity({ includeInventory: true, inventoryAmount: 0 }), null);
+  assert.equal(getTotalShulkerQuantity({}), null);
 });

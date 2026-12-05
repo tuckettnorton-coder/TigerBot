@@ -2,7 +2,7 @@ import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags,
   ModalBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
 } from 'discord.js';
-import { getShulkerDraft, patchShulkerDraft } from '../../utils/shulkerDrafts.js';
+import { getShulkerDraft, patchShulkerDraft, isValidShulkerQuantity } from '../../utils/shulkerDrafts.js';
 import { getShulkerUploadOrder } from '../selectMenus/shulker_service.js';
 import { registerTicketEphemeral, ticketCancelRow } from '../../utils/ticketEphemeral.js';
 
@@ -10,7 +10,7 @@ export function parseShulkerQuantity(raw) {
   const value = String(raw ?? '').trim();
   if (!/^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$/.test(value)) return null;
   const number = Number(value.replaceAll(',', ''));
-  return Number.isSafeInteger(number) && number >= 27 ? number : null;
+  return isValidShulkerQuantity(number) ? number : null;
 }
 
 export function buildShulkerAmountsModal(draft) {
@@ -24,13 +24,13 @@ export function buildShulkerAmountsModal(draft) {
     const name = kind === 'inventory' ? 'Inventory' : 'Hotbar';
     const field = new TextInputBuilder()
       .setCustomId(`${kind}_amount`)
-      .setLabel(`${name} Amount (minimum 27)`)
+      .setLabel(`${name} Amount (multiples of 27)`)
       .setStyle(TextInputStyle.Short)
-      .setPlaceholder('27 or more')
+      .setPlaceholder('27, 54, 81, 108, etc.')
       .setRequired(true)
       .setMaxLength(15);
     const saved = kind === 'inventory' ? draft.inventoryAmount : draft.hotbarAmount;
-    if (Number.isSafeInteger(saved) && saved >= 27) field.setValue(String(saved));
+    if (isValidShulkerQuantity(saved)) field.setValue(String(saved));
     modal.addComponents(new ActionRowBuilder().addComponents(field));
   }
   return modal;
@@ -58,7 +58,7 @@ export default {
       if (count === null) {
         const name = kind === 'inventory' ? 'Inventory' : 'Hotbar';
         const response = {
-          content: `❌ **${name} amount must be a whole number of at least 27.** Click below to correct it.`,
+          content: `❌ **${name} amount must be a multiple of 27 (27, 54, 81, 108, etc.).** Click below to correct it.`,
           components: [
             new ActionRowBuilder().addComponents(
               new ButtonBuilder()
