@@ -5,6 +5,7 @@ const UPDATE_COMMANDS = new Set([
   'digging-update',
   'building-update',
   'shulker-update',
+  'middleman-update',
   'paid-ad-update',
   'giveawayrulesupdate',
 ]);
