@@ -49,10 +49,10 @@ export async function resetMainTicketPanel(userId) {
   await message.edit({ components }).catch(() => {});
 }
 
-export function ticketCancelRow() {
+export function ticketCancelRow(customId = 'ticket_flow_cancel') {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId('ticket_flow_cancel')
+      .setCustomId(customId)
       .setLabel('Cancel')
       .setStyle(ButtonStyle.Secondary),
   );
