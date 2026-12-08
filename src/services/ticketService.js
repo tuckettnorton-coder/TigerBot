@@ -5,6 +5,7 @@ import {
   ChannelType,
   EmbedBuilder,
   PermissionFlagsBits,
+  OverwriteType,
 } from 'discord.js';
 import { TICKET_TYPES } from '../config/ticketTypes.js';
 import { storeTranscript, bindTranscriptMessage, bindTicketOwner, getTicketOwner, saveCloseRequest, getCloseRequest, clearCloseRequest, listCloseRequests } from './transcriptStore.js';
@@ -183,16 +184,18 @@ export async function createTicketChannel({ guild, user, typeId, answers = {} })
   } while (guild.channels.cache.some((channel) => channel.name === name));
 
   const overwrites = [
-    { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
-    { id: user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks] },
-    ...supportUsers.map((id) => ({ id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.UseApplicationCommands] })),
+    { id: guild.roles.everyone.id, type: OverwriteType.Role, deny: [PermissionFlagsBits.ViewChannel] },
+    { id: user.id, type: OverwriteType.Member, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks] },
+    ...supportUsers.map((id) => ({ id, type: OverwriteType.Member, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.UseApplicationCommands] })),
     ...supportRoles.map((role) => ({
       id: role.id,
+      type: OverwriteType.Role,
       allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.UseApplicationCommands],
     })),
   ];
   if (guild.members.me) overwrites.push({
     id: guild.members.me.id,
+    type: OverwriteType.Member,
     allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.UseApplicationCommands],
   });
 
