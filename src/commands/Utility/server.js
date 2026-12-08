@@ -2,7 +2,7 @@ import { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, StringSelectMenuBu
 import { authorized, listSlots, getStatus, restoreServer, resumeBackups, SLOTS } from '../../services/serverBackupService.js';
 const labels={hourly:'Hourly',sixhour:'Every 6 hours',daily:'Every 24 hours'};
 const stamp=t=>'<t:'+Math.floor(t/1000)+':f> (<t:'+Math.floor(t/1000)+':R>)';
-const deny='Only the designated recovery role can access server backups.';
+const deny='Only the designated recovery role or the actual server owner can access server backups.';
 export default {
   data:new SlashCommandBuilder().setName('server').setDescription('Server management').addSubcommand(s=>s.setName('backup').setDescription('Open the protected server backup and recovery panel')),
   async execute(interaction) {
