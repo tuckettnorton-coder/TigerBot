@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from 'discord.js';
 import { authorized, listSlots, getStatus, restoreServer, resumeBackups, processServerBackups, SLOTS } from '../../services/serverBackupService.js';
-const labels={hourly:'Hourly',sixhour:'Every 6 hours',daily:'Every 24 hours'};
+const labels={hourly:'Hourly',sixhour:'Every 6 hours',daily:'Every 24 hours',weekly:'Every 7 days'};
 const stamp=t=>'<t:'+Math.floor(t/1000)+':f> (<t:'+Math.floor(t/1000)+':R>)';
 const deny='Only the designated recovery role or the actual server owner can access server backups.';
 export default {
@@ -13,7 +13,7 @@ export default {
     const slots=await listSlots(guild);
     const state=await getStatus(guild);
     const embed=new EmbedBuilder().setTitle('TigerBot | Server Backup & Recovery').setColor(0xD4A017)
-      .setDescription('Select one of the three automatic snapshots. Selecting a timestamp immediately restores it. Extra channels and roles may be permanently deleted. Deleted messages, managed roles and departed members cannot be restored.')
+      .setDescription('Select one of the four automatic snapshots. Selecting a timestamp immediately restores it. Extra channels and roles may be permanently deleted. Deleted messages, managed roles and departed members cannot be restored.')
       .addFields(...Object.keys(SLOTS).map(k=>({name:labels[k],value:slots[k]?stamp(slots[k].at)+'\n'+slots[k].channels.length+' channels • '+slots[k].roles.length+' roles • '+slots[k].members.length+' members':'Not yet available'})),
         {name:'Automatic rotation',value:state.paused?'Paused — '+state.reason:'Active — each backup updates independently'});
     const choices=Object.keys(SLOTS).filter(k=>slots[k]).map(k=>({label:labels[k]+' — '+new Date(slots[k].at).toISOString().slice(0,16).replace('T',' ')+' UTC',value:k,description:'Restore this saved timestamp immediately'}));
