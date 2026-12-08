@@ -93,7 +93,7 @@ async function rotate(guild) {
     if(!due.length) return;
     const s=await capture(guild);
     const newest=Object.values(slots).filter(Boolean).sort((a,b)=>b.at-a.at)[0];
-    if(newest) {
+    if(newest && !(state.acceptedAt > newest.at)) {
       const a=await aliases(guild);
       const present=new Set([...s.roles,...s.channels].map(x=>x.id));
       const missing=newest.roles.filter(r=>!r.managed&&!present.has(resolve(a.roles,r.id))).length+
@@ -136,6 +136,8 @@ export async function restoreServer(guild, snapshot, actorId) {
     const actor=await guild.members.fetch({user:actorId,force:true});
     if(!actor.roles.cache.has(ACCESS_ROLE)) throw new Error('Access denied.');
     const s=assertSnapshot(snapshot,guild.id);
+    const activeSlots=await listSlots(guild);
+    if(!Object.values(activeSlots).some(slot=>slot?.at===s.at)) throw new Error('Selected snapshot has expired. Reopen the recovery panel.');
     const me=await guild.members.fetchMe();
     if(!me.permissions.has([PermissionFlagsBits.ManageRoles,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ManageGuild])) throw new Error('TigerBot needs Manage Roles, Manage Channels and Manage Server.');
     const before=await capture(guild);
@@ -152,7 +154,7 @@ export async function restoreServer(guild, snapshot, actorId) {
       if(!roles.has(id)) {
         const created=await attempt('Create role '+r.name,()=>guild.roles.create({name:r.name,permissions:0n,reason}));
         if(!created) continue;
-        a.roles[r.id]=created.id; await saveAliases(); id=created.id; roles.set(id,created);
+        a.roles[id]=created.id; await saveAliases(); id=created.id; roles.set(id,created);
       }
       const role=roles.get(id);
       if(!role.editable) {
@@ -179,7 +181,7 @@ export async function restoreServer(guild, snapshot, actorId) {
       const opts=channelOptions(c,a.channels,a.roles,guild,members);
       const result=await attempt('Restore channel '+c.name,()=>ch?ch.edit(opts):guild.channels.create({...opts,type:c.type}));
       if(!result) continue;
-      if(!ch){a.channels[c.id]=result.id;await saveAliases();channels.set(result.id,result);}
+      if(!ch){a.channels[id]=result.id;await saveAliases();channels.set(result.id,result);}
       counts.channels++;
     }
     await attempt('Channel positions',()=>guild.channels.setPositions(s.channels.filter(c=>guild.channels.cache.has(resolve(a.channels,c.id))).map(c=>({channel:resolve(a.channels,c.id),position:c.position}))));
@@ -208,7 +210,7 @@ export async function restoreServer(guild, snapshot, actorId) {
       const opts={name:r.name,eventType:r.eventType,triggerMetadata:r.triggerMetadata,actions:r.actions.map(action=>({...action,metadata:action.metadata?.channelId?{...action.metadata,channelId:resolve(a.channels,action.metadata.channelId)}:action.metadata})),enabled:r.enabled,exemptRoles:r.exemptRoles.map(id=>resolve(a.roles,id)),exemptChannels:r.exemptChannels.map(id=>resolve(a.channels,id)),reason};
       const existing=rules.get(resolve(a.rules,r.id));
       const result=await attempt('AutoMod '+r.name,()=>existing?existing.edit(opts):guild.autoModerationRules.create({...opts,triggerType:r.triggerType}));
-      if(result){counts.rules++;if(!existing){a.rules[r.id]=result.id;await saveAliases();}}
+      if(result){counts.rules++;if(!existing){a.rules[resolve(a.rules,r.id)]=result.id;await saveAliases();}}
     }
     // Do not delete anything if restoration was incomplete. Also retain managed roles,
     // the recovery role, and all channels outside the supported channel types.
