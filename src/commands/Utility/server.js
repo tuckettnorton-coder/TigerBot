@@ -15,7 +15,7 @@ export default {
     const embed=new EmbedBuilder().setTitle('TigerBot | Server Backup & Recovery').setColor(0xD4A017)
       .setDescription('Select one of the three automatic snapshots. Selecting a timestamp immediately restores it. Extra channels and roles may be permanently deleted. Deleted messages, managed roles and departed members cannot be restored.')
       .addFields(...Object.keys(SLOTS).map(k=>({name:labels[k],value:slots[k]?stamp(slots[k].at)+'\n'+slots[k].channels.length+' channels • '+slots[k].roles.length+' roles • '+slots[k].members.length+' members':'Not yet available'})),
-        {name:'Automatic rotation',value:state.paused?'Paused — '+state.reason:'Active'});
+        {name:'Automatic rotation',value:state.paused?'Paused — '+state.reason:'Active — each backup updates independently'});
     const choices=Object.keys(SLOTS).filter(k=>slots[k]).map(k=>({label:labels[k]+' — '+new Date(slots[k].at).toISOString().slice(0,16).replace('T',' ')+' UTC',value:k,description:'Restore this saved timestamp immediately'}));
     const rows=[];
     if(choices.length) rows.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('tiger_recovery_select').setPlaceholder('Choose a recovery timestamp').addOptions(choices)));
@@ -37,7 +37,7 @@ export default {
       const latest=(await listSlots(guild))[selected.values[0]];
       if(!latest||latest.at!==snapshot.at) throw new Error('This slot has rotated. Reopen /server backup and select the new timestamp.');
       const result=await restoreServer(guild,snapshot,interaction.user.id);
-      const report='Recovery '+(result.errors.length?'completed with issues':'completed')+'.\nRoles processed: '+result.counts.roles+' | Channels: '+result.counts.channels+' | Members updated: '+result.counts.members+' | AutoMod: '+result.counts.rules+' | Extras removed: '+result.counts.removed+'\nIssues: '+result.errors.length+'\n'+result.errors.slice(0,8).join('\n')+'\nAutomatic rotation is paused until you review and resume it.';
+      const report='Recovery '+(result.errors.length?'completed with issues':'completed')+'.\nRoles processed: '+result.counts.roles+' | Channels: '+result.counts.channels+' | Members updated: '+result.counts.members+' | AutoMod: '+result.counts.rules+' | Extras removed: '+result.counts.removed+'\nIssues: '+result.errors.length+'\n'+result.errors.slice(0,8).join('\n')+'\nAutomatic backup rotation has resumed.';
       const payload={content:report.slice(0,1950),embeds:[],components:[],allowedMentions:{parse:[]}};
       await interaction.editReply(payload).catch(()=>{});
       await interaction.user.send({content:payload.content,allowedMentions:{parse:[]}}).catch(()=>{});
