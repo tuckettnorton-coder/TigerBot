@@ -1,4 +1,34 @@
 export const TICKET_TYPES = {
+
+  bot_support: {
+    label: 'Bot Support',
+    emoji: '⚙️',
+    description: 'Get help with a bot-related question or problem.',
+    botOnly: true,
+    categoryName: 'Bot Support',
+    categoryId: '1579925423968624670',
+    supportUsers: ['1379011455906484284'],
+    welcomeMessage: '{user} Welcome a <@1379011455906484284> will get to you shortly.',
+    form: [
+      { id: 'issue', label: 'What bot issue do you need help with?', required: true, style: 'paragraph', placeholder: 'Describe the problem or question' },
+      { id: 'bot_name', label: 'Bot name (optional)', required: false, placeholder: 'Name of the Discord bot' },
+    ],
+  },
+  custom_bot: {
+    label: 'Buy a Custom Bot',
+    emoji: '🤖',
+    description: 'Request a custom Discord bot.',
+    botOnly: true,
+    categoryName: 'Custom Bot',
+    categoryId: '1579925298634293478',
+    supportUsers: ['1379011455906484284'],
+    welcomeMessage: '{user} Welcome a <@1379011455906484284> will get to you shortly.',
+    form: [
+      { id: 'features', label: 'What features do you want?', required: true, style: 'paragraph', placeholder: 'Describe the features you need' },
+      { id: 'hosting', label: 'Do you need hosting?', required: true, placeholder: 'Yes / No / Not sure' },
+      { id: 'notes', label: 'Anything else? (optional)', required: false, style: 'paragraph', placeholder: 'Bot name, deadline, or other details' },
+    ],
+  },
   buying_selling_spawners: {
     label: 'Buying/Selling Spawners', emoji: '💸', description: 'Click this to buy or sell spawners', categoryName: 'Buyer/Sellar', pingRoles: ['1505252058591138004', 'Buyer/Seller'],
     form: [{ id:'ign',label:'IGN',required:true,placeholder:'IGN' },{ id:'buy_or_sell',label:'Buy or Sell',required:true,placeholder:'Selected from dropdown' },{ id:'amount',label:'Amount (Minimum 3 Spawners)',required:true,placeholder:'Selected from dropdown' },{ id:'spawner_type',label:'What type of spawner?',required:true,placeholder:'Selected from dropdown' }],

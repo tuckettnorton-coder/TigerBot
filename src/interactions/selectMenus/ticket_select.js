@@ -35,7 +35,7 @@ async function resetMainTicketMenu(interaction) {
 function buildPaidAdPlanMenu() { const p=loadPaidAdPrices(); return new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('paid_ad_plan').setPlaceholder('Choose your advertisement plan...').addOptions(new StringSelectMenuOptionBuilder().setLabel(`💎 Premium Bundle — $${Number(p.premium).toFixed(2)}`).setDescription('@everyone • Private Channel • Scheduled • +7 Days').setValue('premium'),new StringSelectMenuOptionBuilder().setLabel(`🚀 Standard Bundle — $${Number(p.standard).toFixed(2)}`).setDescription('Partner Ping • Private Channel • +3 Days').setValue('standard'),new StringSelectMenuOptionBuilder().setLabel(`📢 Basic Bundle — $${Number(p.basic).toFixed(2)}`).setDescription('@here Ping').setValue('basic'))); }
 export default { name:'ticket_select', async execute(interaction) {
   try {
-    const typeId=interaction.values?.[0]; const ticket=TICKET_TYPES[typeId]; if(!ticket)return interaction.reply({content:'That ticket type is unavailable.',ephemeral:true});
+    const typeId=interaction.values?.[0]; const ticket=TICKET_TYPES[typeId]; if(!ticket || (ticket.botOnly && interaction.customId !== 'bot_ticket_select'))return interaction.reply({content:'That ticket type is unavailable.',ephemeral:true});
     // Reset the public panel immediately after the selection, before opening
     // any modal or sending the next-step ephemeral menu.
     await resetMainTicketMenu(interaction);

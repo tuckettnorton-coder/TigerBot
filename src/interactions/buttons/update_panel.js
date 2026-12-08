@@ -8,6 +8,7 @@ const UPDATE_COMMANDS = new Set([
   'middleman-update',
   'paid-ad-update',
   'giveawayrulesupdate',
+  'bot-services-update',
 ]);
 
 export default {

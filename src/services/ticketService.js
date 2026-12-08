@@ -33,6 +33,7 @@ const UNIVERSAL_TICKET_STAFF_ROLE_ID = '1513634231480483991';
 export function isStaffForTicket(member, ticket) {
   if (!member || !ticket) return false;
   if (member.permissions?.has(PermissionFlagsBits.Administrator)) return true;
+  if (ticket.supportUsers?.includes(member.id)) return true;
 
   // This role is allowed to use the ticket control buttons on every ticket,
   // including Close, Calculate, and Add User.
@@ -58,7 +59,8 @@ export function getTicketFromChannel(channel) {
     channel.name.startsWith('digging-') ? 'digging_services' :
     (channel.name.startsWith('regear-') || channel.name.startsWith('shulker-')) ? 'shulker_service' :
     null;
-  const typeId = typeFromChannelName || ticketDefinitionFromCategory(categoryName);
+  const typeByCategoryId = Object.entries(TICKET_TYPES).find(([, definition]) => definition.categoryId === channel.parentId)?.[0];
+  const typeId = typeFromChannelName || typeByCategoryId || ticketDefinitionFromCategory(categoryName);
   const openerOverwrite = channel.permissionOverwrites?.cache.find((overwrite) => {
     if (overwrite.type !== 1) return false;
     if (!overwrite.allow?.has(PermissionFlagsBits.ViewChannel)) return false;
@@ -67,7 +69,7 @@ export function getTicketFromChannel(channel) {
 
   if (!code || !categoryName || !openerOverwrite) return null;
 
-  return { typeId, openerId: openerOverwrite.id, categoryName: typeId === 'shulker_service' ? TICKET_TYPES.shulker_service.categoryName : categoryName, claimedBy: null, code };
+  return { typeId, openerId: openerOverwrite.id, categoryName: TICKET_TYPES[typeId]?.categoryName || categoryName, claimedBy: null, code };
 }
 
 function categoryByName(guild, name) {
@@ -130,6 +132,8 @@ function ticketName(user, code, ticket, answers = {}) {
   if (ticket?.label === 'Building services') return `building-${code}`;
   if (ticket?.label === 'Digging services') return `digging-${code}`;
   if (ticket?.label === 'Support') return `support-${code}`;
+  if (ticket?.label === 'Bot Support') return `bot-support-${code}`;
+  if (ticket?.label === 'Buy a Custom Bot') return `custom-bot-${code}`;
   if (ticket?.label === 'Regear Service') return `regear-${code}`;
   if (ticket?.label === 'Middleman service') return `mm-${code}`;
   if (ticket?.label === 'Sponsor a giveaway') {
@@ -170,6 +174,7 @@ export async function createTicketChannel({ guild, user, typeId, answers = {} })
   const pingRoles = resolveRoles(guild, ticket.pingRoles);
   const accessRoles = resolveRoles(guild, ticket.accessRoles || []);
   const supportRoles = [...new Map([...pingRoles, ...accessRoles].map((role) => [role.id, role])).values()];
+  const supportUsers = [...new Set(ticket.supportUsers || [])].filter((id) => id !== user.id);
 
   let code; let name;
   do {
@@ -180,6 +185,7 @@ export async function createTicketChannel({ guild, user, typeId, answers = {} })
   const overwrites = [
     { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
     { id: user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks] },
+    ...supportUsers.map((id) => ({ id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.UseApplicationCommands] })),
     ...supportRoles.map((role) => ({
       id: role.id,
       allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.UseApplicationCommands],
@@ -222,7 +228,7 @@ export async function createTicketChannel({ guild, user, typeId, answers = {} })
   const allowedRoleIds = [...new Set([...pingRoles.map((role) => role.id), ...welcomeRoleIds])];
   await channel.send({
     content: welcomeText,
-    allowedMentions: { users: [user.id], roles: allowedRoleIds },
+    allowedMentions: { users: [user.id, ...supportUsers], roles: allowedRoleIds },
   });
   await channel.send({ embeds: [ticketEmbed], components: [ticketActionRow] });
   // Persist the original creator separately from Discord permission overwrites.

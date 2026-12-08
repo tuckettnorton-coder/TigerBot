@@ -30,7 +30,9 @@ export default {
     .setDMPermission(false)
     .addSubcommand((sub) => sub.setName('post').setDescription('Post the Tiger Market ticket selection panel'))
     .addSubcommand((sub) => sub.setName('staff').setDescription('Post the Staff application panel'))
-    .addSubcommand((sub) => sub.setName('builder').setDescription('Post the Builder/Digger application panel')),
+    .addSubcommand((sub) => sub.setName('builder').setDescription('Post the Builder/Digger application panel'))
+    .addSubcommandGroup((group) => group.setName('bot').setDescription('Bot services ticket panel')
+      .addSubcommand((sub) => sub.setName('post').setDescription('Post the Bot Support and Custom Bot panel'))),
 
   async execute(interaction) {
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
@@ -39,6 +41,19 @@ export default {
     }
 
     const subcommand = interaction.options.getSubcommand();
+    const group = interaction.options.getSubcommandGroup(false);
+    if (group === 'bot' && subcommand === 'post') {
+      await interaction.deferReply({ ephemeral: true });
+      try {
+        const { postBotServicesPanel } = await import('../Utility/bot-services-update.js');
+        const posted = await postBotServicesPanel(interaction.client, interaction.guildId);
+        await interaction.editReply('✅ Bot services pricing and ticket dropdown posted in <#' + posted.channel.id + '>.');
+      } catch (error) {
+        await interaction.editReply('❌ Bot services panel failed: ' + error.message).catch(() => {});
+      }
+      return;
+    }
+    if (group) return interaction.reply({ content: 'Unknown ticket panel command.', ephemeral: true });
 
     if (subcommand === 'pm') return interaction.reply({ content: 'This application is no longer available.', ephemeral: true });
     if (subcommand !== 'post') {
@@ -67,7 +82,7 @@ export default {
         .setCustomId('ticket_select')
         .setPlaceholder('Select what you need help with')
         .addOptions(
-          Object.entries(TICKET_TYPES).map(([value, ticket]) => ({
+          Object.entries(TICKET_TYPES).filter(([, ticket]) => !ticket.botOnly).map(([value, ticket]) => ({
             value,
             label: ticket.label,
             description: ticket.description.slice(0, 100),

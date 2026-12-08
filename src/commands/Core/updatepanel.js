@@ -17,6 +17,7 @@ const UPDATE_BUTTONS = [
   { command: 'middleman-update', label: 'Middleman', emoji: '🤝', style: ButtonStyle.Secondary },
   { command: 'paid-ad-update', label: 'Paid Ads', emoji: '💰', style: ButtonStyle.Primary },
   { command: 'giveawayrulesupdate', label: 'Giveaways', emoji: '🎉', style: ButtonStyle.Success },
+  { command: 'bot-services-update', label: 'Bot Services', emoji: '🤖', style: ButtonStyle.Primary },
 ];
 
 function saveMessageId(messageId, channelId) {
