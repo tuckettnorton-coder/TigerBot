@@ -4,6 +4,7 @@ import { PermissionFlagsBits } from 'discord.js';
 import { logger } from '../../utils/logger.js';
 import { TitanBotError, ErrorTypes } from '../../utils/errorHandler.js';
 import { logModerationAction } from '../../utils/moderation.js';
+import { sendPunishmentNotice, withRemovalNotice } from '../../utils/punishmentNotice.js';
 import { getFromDb, setInDb } from '../../utils/database.js';
 
 const MODERATION_COMMAND_ROLE_IDS = new Set([
@@ -234,7 +235,8 @@ export class ModerationService {
         }
       }
 
-      await guild.members.ban(user.id, { reason });
+      const { dmStatus } = await withRemovalNotice(user, { guild, action: 'ban', reason },
+        () => guild.members.ban(user.id, { reason }));
 
       const caseId = await logModerationAction({
         client: guild.client,
@@ -259,7 +261,8 @@ export class ModerationService {
       return {
         caseId,
         user: user.tag,
-        reason
+        reason,
+        dmStatus
       };
     } catch (error) {
       logger.error('Error banning user:', error);
@@ -294,7 +297,8 @@ export class ModerationService {
         );
       }
 
-      await member.kick(reason);
+      const { dmStatus } = await withRemovalNotice(member.user, { guild, action: 'kick', reason },
+        () => member.kick(reason));
 
       const caseId = await logModerationAction({
         client: guild.client,
@@ -317,7 +321,8 @@ export class ModerationService {
       return {
         caseId,
         user: member.user.tag,
-        reason
+        reason,
+        dmStatus
       };
     } catch (error) {
       logger.error('Error kicking user:', error);
@@ -353,7 +358,12 @@ export class ModerationService {
         );
       }
 
-      await member.timeout(durationMs, reason);
+      const timedOutMember = await member.timeout(durationMs, reason);
+      const notice = await sendPunishmentNotice(member.user, {
+        guild, action: 'timeout', reason, durationMs,
+        endsAt: timedOutMember?.communicationDisabledUntilTimestamp ?? Date.now() + durationMs,
+      });
+      const dmStatus = notice ? 'Delivered' : 'Could not deliver';
 
       const durationMinutes = Math.floor(durationMs / 60000);
       const caseId = await logModerationAction({
@@ -380,7 +390,8 @@ export class ModerationService {
         caseId,
         user: member.user.tag,
         duration: durationMinutes,
-        reason
+        reason,
+        dmStatus
       };
     } catch (error) {
       logger.error('Error timing out user:', error);

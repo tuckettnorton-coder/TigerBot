@@ -104,7 +104,7 @@ export default {
             embeds: [
                 successEmbed(
                     `⏳ **Timed out** ${targetUser.tag} for ${durationDisplay}.`,
-                    `**Reason:** ${reason}\n**Case ID:** #${result.caseId}`,
+                    `**Reason:** ${reason}\n**Case ID:** #${result.caseId}\n**DM notification:** ${result.dmStatus}`,
                 ),
             ],
         });

@@ -50,6 +50,8 @@ export default {
             );
         }
 
+        if (!await InteractionHelper.safeDefer(interaction)) return;
+
         const result = await ModerationService.banUser({
             guild: interaction.guild,
             user,
@@ -63,7 +65,7 @@ export default {
             embeds: [
                 successEmbed(
                     `🚫 **Banned** ${user.tag}`,
-                    `**Reason:** ${reason}\n**Case ID:** #${result.caseId}`,
+                    `**Reason:** ${reason}\n**Case ID:** #${result.caseId}\n**DM notification:** ${result.dmStatus}`,
                 ),
             ],
         });
