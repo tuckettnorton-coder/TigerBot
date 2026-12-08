@@ -1,5 +1,5 @@
 import { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from 'discord.js';
-import { authorized, listSlots, getStatus, restoreServer, resumeBackups, SLOTS } from '../../services/serverBackupService.js';
+import { authorized, listSlots, getStatus, restoreServer, resumeBackups, processServerBackups, SLOTS } from '../../services/serverBackupService.js';
 const labels={hourly:'Hourly',sixhour:'Every 6 hours',daily:'Every 24 hours'};
 const stamp=t=>'<t:'+Math.floor(t/1000)+':f> (<t:'+Math.floor(t/1000)+':R>)';
 const deny='Only the designated recovery role or the actual server owner can access server backups.';
@@ -9,13 +9,14 @@ export default {
     await interaction.deferReply({flags:MessageFlags.Ephemeral});
     if(!await authorized(interaction)) return interaction.editReply(deny);
     const guild=interaction.guild;
+    await processServerBackups(interaction.client);
     const slots=await listSlots(guild);
     const state=await getStatus(guild);
     const embed=new EmbedBuilder().setTitle('TigerBot | Server Backup & Recovery').setColor(0xD4A017)
-      .setDescription('Select one of the three automatic snapshots. No changes are made until you confirm. Deleted messages, managed roles and departed members cannot be restored.')
+      .setDescription('Select one of the three automatic snapshots. Selecting a timestamp immediately restores it. Extra channels and roles may be permanently deleted. Deleted messages, managed roles and departed members cannot be restored.')
       .addFields(...Object.keys(SLOTS).map(k=>({name:labels[k],value:slots[k]?stamp(slots[k].at)+'\n'+slots[k].channels.length+' channels • '+slots[k].roles.length+' roles • '+slots[k].members.length+' members':'Not yet available'})),
         {name:'Automatic rotation',value:state.paused?'Paused — '+state.reason:'Active'});
-    const choices=Object.keys(SLOTS).filter(k=>slots[k]).map(k=>({label:labels[k],value:k,description:new Date(slots[k].at).toISOString()}));
+    const choices=Object.keys(SLOTS).filter(k=>slots[k]).map(k=>({label:labels[k]+' — '+new Date(slots[k].at).toISOString().slice(0,16).replace('T',' ')+' UTC',value:k,description:'Restore this saved timestamp immediately'}));
     const rows=[];
     if(choices.length) rows.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('tiger_recovery_select').setPlaceholder('Choose a recovery timestamp').addOptions(choices)));
     if(state.paused) rows.push(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('tiger_recovery_resume').setLabel('Review complete / resume backups').setStyle(ButtonStyle.Secondary)));
@@ -30,15 +31,6 @@ export default {
     const resume=selected.customId==='tiger_recovery_resume';
     const snapshot=resume?null:slots[selected.values[0]];
     if(!resume&&!snapshot) return interaction.editReply({content:'Invalid snapshot.',embeds:[],components:[]});
-    const confirm=new EmbedBuilder().setTitle(resume?'Resume automatic backups?':'Confirm server rollback').setColor(0xE74C3C)
-      .setDescription(resume?'Only resume if you have reviewed the current server state. Future scheduled snapshots may replace the stored recovery points.':'Restore '+stamp(snapshot.at)+'? Existing channels, roles, permissions, member assignments and AutoMod may change. Extra channels and roles may be deleted permanently. Messages cannot be recovered. Do not confirm unless you have reviewed the timestamp and understand the impact.');
-    const confirmMessage=await interaction.editReply({embeds:[confirm],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('tiger_recovery_confirm').setLabel(resume?'Resume backups':'Confirm rollback').setStyle(ButtonStyle.Danger),new ButtonBuilder().setCustomId('tiger_recovery_cancel').setLabel('Cancel').setStyle(ButtonStyle.Secondary))]});
-    let click;
-    try{click=await confirmMessage.awaitMessageComponent({time:60000,filter:i=>i.user.id===interaction.user.id&&['tiger_recovery_confirm','tiger_recovery_cancel'].includes(i.customId)});}
-    catch{return interaction.editReply({content:'Confirmation expired.',embeds:[],components:[]}).catch(()=>{});}
-    await click.deferUpdate();
-    if(click.customId==='tiger_recovery_cancel') return interaction.editReply({content:'Cancelled. No changes made.',embeds:[],components:[]});
-    if(!await authorized(click)) return interaction.editReply({content:deny,embeds:[],components:[]});
     if(resume){await resumeBackups(guild);return interaction.editReply({content:'Automatic backup rotation resumed.',embeds:[],components:[]});}
     await interaction.editReply({content:'Recovery running. Do not restart TigerBot. A report will be saved to disk; I will also try to send it to you.',embeds:[],components:[]});
     try{
