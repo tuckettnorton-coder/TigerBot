@@ -97,7 +97,9 @@ async function aliases(guild) { return await read(guild.id,'aliases',{roles:{},c
 async function rotate(guild) {
   return exclusive(guild,async()=>{
     const state=await getStatus(guild);
-    if(state.paused) return;
+    if(state.paused && state.reason!=='Recovery running or awaiting review.') return;
+    // A legacy completed recovery left rotation paused indefinitely. The exclusive lock prevents overlap with active recovery.
+    if(state.paused){await write(guild.id,'state',{paused:false,acceptedAt:Date.now()});state.paused=false;state.acceptedAt=Date.now();}
     const slots=await listSlots(guild);
     const due=Object.keys(SLOTS).filter(k=>!slots[k]||Date.now()-slots[k].at>=SLOTS[k]);
     if(!due.length) return;
@@ -152,7 +154,7 @@ export async function restoreServer(guild, snapshot, actorId) {
     if(!me.permissions.has([PermissionFlagsBits.ManageRoles,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ManageGuild])) throw new Error('TigerBot needs Manage Roles, Manage Channels and Manage Server.');
     const members=await fetchMembers(guild);
     const before=await capture(guild,true,members);
-    await write(guild.id,'state',{paused:true,reason:'Recovery running or awaiting review.',at:Date.now()});
+    await write(guild.id,'state',{paused:true,reason:'Recovery in progress; inspect if interrupted.',at:Date.now()});
     await write(guild.id,'pre-restore',before);
     const a=await aliases(guild);
     const errors=[]; const counts={roles:0,channels:0,members:0,rules:0,removed:0};
@@ -200,12 +202,13 @@ export async function restoreServer(guild, snapshot, actorId) {
       const member=members.get(m.id);
       if(!member) {errors.push('Member no longer present: '+m.id);continue;}
       const want=new Set(m.roles.map(id=>resolve(a.roles,id)));
+      // Discord role assignment depends on the target role hierarchy, not whether the member can be kicked or moderated.
       const add=[...want].filter(id=>!member.roles.cache.has(id));
       const remove=[...member.roles.cache.keys()].filter(id=>id!==guild.id&&!want.has(id)&&!guild.roles.cache.get(id)?.managed);
       let changed=false;
       for(const [verb,ids] of [['add',add],['remove',remove]]) for(const id of ids) {
         const role=guild.roles.cache.get(id);
-        if(!role||!role.editable||!member.manageable||id===ACCESS_ROLE&&verb==='remove') {errors.push('Cannot '+verb+' role '+id+' for '+m.id);continue;}
+        if(!role||!role.editable||role.managed||id===ACCESS_ROLE&&verb==='remove') {errors.push('Cannot '+verb+' role '+id+' for '+m.id);continue;}
         if(await attempt(verb+' role '+id+' for '+m.id,()=>member.roles[verb](id,reason))) changed=true;
       }
       if(changed) counts.members++;
@@ -271,7 +274,8 @@ export async function restoreServer(guild, snapshot, actorId) {
       if(JSON.stringify(expected)!==JSON.stringify(observed)) errors.push('Verification: member roles differ '+m.id);
     }
     await write(guild.id,'last-report',{at:Date.now(),snapshotAt:s.at,actorId,counts,errors});
-    // Keep rotation paused until an authorized user explicitly reviews and resumes.
+    // Resume scheduled rotation after a completed recovery; retain original slot timestamps.
+    await write(guild.id,'state',{paused:false,acceptedAt:Date.now()});
     return {counts,errors};
   });
 }
