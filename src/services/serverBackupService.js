@@ -230,6 +230,36 @@ export async function restoreServer(guild, snapshot, actorId) {
         }
       }
     }
+    // Reapply positions after extra resources have been removed, then verify live state.
+    const finalRoles=await guild.roles.fetch();
+    const finalPositions=s.roles.filter(r=>!r.managed&&r.id!==guild.id&&finalRoles.get(resolve(a.roles,r.id))?.editable).map(r=>({role:resolve(a.roles,r.id),position:r.position}));
+    if(finalPositions.length) await attempt('Final role ordering',()=>guild.roles.setPositions(finalPositions));
+    const finalChannels=await guild.channels.fetch();
+    const finalChannelPositions=s.channels.filter(c=>finalChannels.has(resolve(a.channels,c.id))).map(c=>({channel:resolve(a.channels,c.id),position:c.position}));
+    if(finalChannelPositions.length) await attempt('Final channel ordering',()=>guild.channels.setPositions(finalChannelPositions));
+    const verifiedRoles=await guild.roles.fetch();
+    const verifiedChannels=await guild.channels.fetch();
+    for(const r of s.roles){
+      const actual=verifiedRoles.get(resolve(a.roles,r.id));
+      if(!actual){errors.push('Verification: missing role '+r.name);continue;}
+      if(actual.name!==r.name||actual.permissions.bitfield.toString()!==r.permissions||actual.rawPosition!==r.position||actual.color!==r.color||actual.hoist!==r.hoist||actual.mentionable!==r.mentionable) errors.push('Verification: role differs '+r.name);
+    }
+    for(const c of s.channels){
+      const actual=verifiedChannels.get(resolve(a.channels,c.id));
+      if(!actual){errors.push('Verification: missing channel '+c.name);continue;}
+      if(actual.name!==c.name||actual.type!==c.type||actual.rawPosition!==c.position||actual.parentId!==(c.parentId?resolve(a.channels,c.parentId):null)) errors.push('Verification: channel layout differs '+c.name);
+      const expected=c.overwrites.map(o=>[o.type===0?resolve(a.roles,o.id):o.id,o.type,o.allow,o.deny].join(':')).sort();
+      const observed=[...actual.permissionOverwrites.cache.values()].map(o=>[o.id,o.type,o.allow.bitfield.toString(),o.deny.bitfield.toString()].join(':')).sort();
+      if(JSON.stringify(expected)!==JSON.stringify(observed)) errors.push('Verification: channel permissions differ '+c.name);
+    }
+    const verifiedMembers=await guild.members.fetch();
+    for(const m of s.members){
+      const actual=verifiedMembers.get(m.id);
+      if(!actual) continue;
+      const expected=m.roles.map(id=>resolve(a.roles,id)).sort();
+      const observed=[...actual.roles.cache.keys()].filter(id=>id!==guild.id).sort();
+      if(JSON.stringify(expected)!==JSON.stringify(observed)) errors.push('Verification: member roles differ '+m.id);
+    }
     await write(guild.id,'last-report',{at:Date.now(),snapshotAt:s.at,actorId,counts,errors});
     // Keep rotation paused until an authorized user explicitly reviews and resumes.
     return {counts,errors};
