@@ -19,7 +19,7 @@ async function postImage(channel, kind, file) {
   try {
     await channel.send({
       content: `📸 **${label} Screenshot**`,
-      files: [{ attachment: file.url, name: `shulker-${kind}.${extension}` }],
+      files: [{ attachment: file.url, name: `regear-${kind}.${extension}` }],
     });
   } catch {
     await channel.send({ content: `📸 **${label} Screenshot:** ${file.url}` });
@@ -33,7 +33,7 @@ export default {
     const draft = getShulkerDraft(interaction.guildId, interaction.user.id, sessionId);
     if (!draft || !draft.primary) {
       return interaction.reply({
-        content: '❌ Your Shulker Service form expired. Please start again.',
+        content: '❌ Your Regear Service form expired. Please start again.',
         flags: MessageFlags.Ephemeral,
       });
     }
@@ -75,7 +75,7 @@ export default {
         const label = kind === 'inventory' ? 'Inventory' : 'Hotbar';
         const nextLabel = remaining === 'inventory' ? 'Inventory' : 'Hotbar';
         await interaction.reply({
-          content: `✅ **${label} screenshot uploaded.**\nNow upload your **${nextLabel} screenshot** to finish your Shulker Service ticket.`,
+          content: `✅ **${label} screenshot uploaded.**\nNow upload your **${nextLabel} screenshot** to finish your Regear Service ticket.`,
           components: [
             new ActionRowBuilder().addComponents(
               new ButtonBuilder()
@@ -94,7 +94,7 @@ export default {
       draft.completing = true;
       const totalShulkers = getTotalShulkerQuantity(draft);
       if (!draft.amountsComplete || totalShulkers === null) {
-        throw new Error('Each selected option requires a multiple of 27 shulkers (27, 54, 81, 108, etc.). Please start a new form if your amounts are invalid.');
+        throw new Error('Each selected option requires a multiple of 27 regear boxes (27, 54, 81, 108, etc.). Please start a new form if your amounts are invalid.');
       }
       const answers = {
         inventory_amount: draft.includeInventory ? String(draft.inventoryAmount) : undefined,
@@ -112,7 +112,7 @@ export default {
       });
       if (result.existing) {
         clearShulkerDraft(interaction.guildId, interaction.user.id);
-        return interaction.editReply(`You already have an open Shulker Service ticket: ${result.existing}`);
+        return interaction.editReply(`You already have an open Regear Service ticket: ${result.existing}`);
       }
 
       for (const screenshotKind of getShulkerUploadOrder(draft)) {
@@ -122,16 +122,16 @@ export default {
 
       const displayName = interaction.member?.displayName || interaction.user.globalName || interaction.user.username;
       await logTicket(interaction.guild,
-        `🎫 **Ticket opened** • Shulker Service • ${displayName} • ${result.channel}`);
+        `🎫 **Ticket opened** • Regear Service • ${displayName} • ${result.channel}`);
 
       clearShulkerDraft(interaction.guildId, interaction.user.id);
       await resetMainTicketPanel(interaction.user.id);
       await clearTicketEphemeral(interaction.user.id);
-      await interaction.editReply(`✅ Shulker Service ticket created: ${result.channel}\nYour screenshot${getShulkerUploadOrder(draft).length === 1 ? ' is' : 's are'} included below the ticket panel.`);
+      await interaction.editReply(`✅ Regear Service ticket created: ${result.channel}\nYour screenshot${getShulkerUploadOrder(draft).length === 1 ? ' is' : 's are'} included below the ticket panel.`);
       clearTicketEphemeralLater(interaction);
     } catch (error) {
       draft.completing = false;
-      const payload = { content: `❌ Could not create the Shulker Service ticket: ${error.message}` };
+      const payload = { content: `❌ Could not create the Regear Service ticket: ${error.message}` };
       if (interaction.deferred || interaction.replied) {
         await interaction.editReply(payload).catch(() => {});
       } else {

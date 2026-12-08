@@ -48,7 +48,7 @@ export function getNextShulkerUpload(draft) {
 
 export function buildShulkerUploadModal(draft, kind = getNextShulkerUpload(draft)) {
   if (!['inventory', 'hotbar'].includes(kind) || !getShulkerUploadOrder(draft).includes(kind)) {
-    throw new Error('Invalid Shulker Service screenshot step.');
+    throw new Error('Invalid Regear Service screenshot step.');
   }
 
   const label = kind === 'inventory' ? 'Inventory' : 'Hotbar';
@@ -91,7 +91,7 @@ export default {
     const [step, sessionId] = args;
     const draft = getShulkerDraft(interaction.guildId, interaction.user.id, sessionId);
     if (!draft) {
-      return interaction.reply({ content: '❌ This Shulker Service form expired. Please open a new ticket form.', ephemeral: true });
+      return interaction.reply({ content: '❌ This Regear Service form expired. Please open a new ticket form.', ephemeral: true });
     }
 
     if (step === 'primary') {
@@ -110,7 +110,7 @@ export default {
       });
       const other = primary === 'inventory' ? 'hotbar' : 'inventory';
       return interaction.update({
-        content: `### 📦 Shulker Service\n**First choice:** ${primary === 'inventory' ? 'Inventory' : 'Hotbar'}\n**Do you want ${other} as well?**`,
+        content: `### 📦 Regear Service\n**First choice:** ${primary === 'inventory' ? 'Inventory' : 'Hotbar'}\n**Do you want ${other} as well?**`,
         components: [yesNoRow('extra', sessionId, `Do you want ${other}?`), ticketCancelRow()],
       });
     }
@@ -126,12 +126,12 @@ export default {
         includeHotbar: draft.primary === 'hotbar' || (draft.primary === 'inventory' && extra),
       });
       return interaction.update({
-        content: '### 📦 Shulker Service Quantities\nEnter an amount for each selected option. **Each selected amount must be a multiple of 27 (27, 54, 81, 108, etc.).**',
+        content: '### 📦 Regear Service Quantities\nEnter an amount for each selected option. **Each selected amount must be a multiple of 27 (27, 54, 81, 108, etc.).**',
         components: [
           new ActionRowBuilder().addComponents(
             new ButtonBuilder()
               .setCustomId(`shulker_service_amounts:${sessionId}`)
-              .setLabel('Enter Shulker Amounts')
+              .setLabel('Enter Regear Amounts')
               .setStyle(ButtonStyle.Primary),
           ),
           ticketCancelRow(),
@@ -141,7 +141,7 @@ export default {
 
     if (step === 'reminder') {
       if (!draft.amountsComplete || getTotalShulkerQuantity(draft) === null) {
-        return interaction.reply({ content: '❌ Enter a multiple of 27 shulkers (27, 54, 81, 108, etc.) for every selected option before uploading screenshots.', ephemeral: true });
+        return interaction.reply({ content: '❌ Enter a multiple of 27 regear boxes (27, 54, 81, 108, etc.) for every selected option before uploading screenshots.', ephemeral: true });
       }
       const answer = interaction.values?.[0];
       if (!draft.primary || !['yes', 'no'].includes(answer)) {
@@ -160,6 +160,6 @@ export default {
       return interaction.showModal(buildShulkerUploadModal(draft, next));
     }
 
-    return interaction.reply({ content: '❌ This Shulker Service step is unavailable.', ephemeral: true });
+    return interaction.reply({ content: '❌ This Regear Service step is unavailable.', ephemeral: true });
   },
 };

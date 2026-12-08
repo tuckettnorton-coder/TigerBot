@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatShulkerServiceMessage } from '../src/commands/Utility/shulker-update.js';
+import { data as regearUpdateCommand, formatShulkerServiceMessage } from '../src/commands/Utility/shulker-update.js';
 import { TICKET_TYPES } from '../src/config/ticketTypes.js';
 import { buildShulkerUploadModal, getNextShulkerUpload, getShulkerUploadOrder, primaryShulkerRow } from '../src/interactions/selectMenus/shulker_service.js';
 import { startShulkerDraft, patchShulkerDraft, clearShulkerDraft, getTotalShulkerQuantity } from '../src/utils/shulkerDrafts.js';
 import { buildShulkerAmountsModal, parseShulkerQuantity } from '../src/interactions/modals/shulker_service_quantity.js';
 
-test('Shulker Service uses the new fixed per-box pricing tiers and refund policy by default', () => {
+test('Regear Service uses the new fixed per-box pricing tiers and refund policy by default', () => {
   const message = formatShulkerServiceMessage({ serviceFeePercent: 30, refundFeePercent: 10 });
-  assert.ok(message.includes('**27–54 Shulkers:** 6M per shulker box.'));
-  assert.ok(message.includes('**81+ Shulkers:** 3M per shulker box.'));
+  assert.ok(message.includes('**27–54 Regear Boxes:** 6M per regear box.'));
+  assert.ok(message.includes('**81+ Regear Boxes:** 3M per regear box.'));
   assert.ok(message.includes('Orders must be in multiples of 27'));
   assert.ok(message.includes('do not include the cost of materials'));
   assert.ok(message.includes('a **10% fee** will be deducted'));
@@ -19,19 +19,19 @@ test('Shulker Service uses the new fixed per-box pricing tiers and refund policy
   assert.ok(!message.includes('add 30%'));
 });
 
-test('Shulker Service update supports changing the two per-box prices and refund fee', () => {
+test('Regear Service update supports changing the two per-box prices and refund fee', () => {
   const message = formatShulkerServiceMessage({ smallOrderPriceM: 7, largeOrderPriceM: 4, refundFeePercent: 15 });
-  assert.ok(message.includes('**27–54 Shulkers:** 7M per shulker box.'));
-  assert.ok(message.includes('**81+ Shulkers:** 4M per shulker box.'));
+  assert.ok(message.includes('**27–54 Regear Boxes:** 7M per regear box.'));
+  assert.ok(message.includes('**81+ Regear Boxes:** 4M per regear box.'));
   assert.ok(message.includes('a **15% fee** will be deducted'));
 });
 
-test('Shulker Service grants and pings the additional role without modifying Support', () => {
+test('Regear Service grants and pings the additional role without modifying Support', () => {
   const shulker = TICKET_TYPES.shulker_service;
   const support = TICKET_TYPES.support;
   const newRole = '1566201577403064360';
   assert.equal(shulker.categoryId, '1566191035934179439');
-  assert.equal(shulker.categoryName, 'Shulker Service');
+  assert.equal(shulker.categoryName, 'Regear Service');
   assert.ok(shulker.welcomeMessage.includes(`<@&${newRole}>`));
   assert.ok(shulker.pingRoles.includes(newRole));
   assert.ok(support.pingRoles.every(role => shulker.pingRoles.includes(role)));
@@ -113,7 +113,7 @@ test('Shulker draft tracks separate selected quantities and screenshots', () => 
   clearShulkerDraft('shulker-test-guild', 'shulker-test-user');
 });
 
-test('Shulker tickets still show the two exclusive first-choice options', () => {
+test('Regear tickets still show the two exclusive first-choice options', () => {
   const primary = primaryShulkerRow('test').toJSON();
   assert.equal(primary.components[0].options.length, 2);
 });
@@ -159,12 +159,12 @@ test('Quantity modal has separate multiples-of-27 Inventory and Hotbar fields wh
   }
 });
 
-test('Shulker ticket fields show each selected amount and the combined total', () => {
+test('Regear ticket fields show each selected amount and the combined total', () => {
   const fields = TICKET_TYPES.shulker_service.form;
   assert.equal(fields.some(field => field.id === 'shulker_count'), false);
   assert.ok(fields.some(field => field.id === 'inventory_amount'));
   assert.ok(fields.some(field => field.id === 'hotbar_amount'));
-  assert.ok(fields.some(field => field.id === 'total_shulkers' && field.label === 'Total Shulker Boxes'));
+  assert.ok(fields.some(field => field.id === 'total_shulkers' && field.label === 'Total Regear Boxes'));
   assert.equal(fields.at(-1).id, 'ign');
 });
 
@@ -176,4 +176,14 @@ test('Total shulkers combines selected amounts and rejects invalid amounts indiv
   assert.equal(getTotalShulkerQuantity({ includeInventory: true, includeHotbar: true, inventoryAmount: 27, hotbarAmount: 28 }), null);
   assert.equal(getTotalShulkerQuantity({ includeInventory: true, inventoryAmount: 0 }), null);
   assert.equal(getTotalShulkerQuantity({}), null);
+});
+
+
+test('Regear branding is used in the service post, ticket definition and update command', () => {
+  const message = formatShulkerServiceMessage();
+  assert.ok(message.startsWith('# Inv/Hotbar Regear Service'));
+  assert.ok(message.includes('Create a `Regear Service` ticket'));
+  assert.doesNotMatch(message, /shulker/i);
+  assert.equal(TICKET_TYPES.shulker_service.label, 'Regear Service');
+  assert.equal(regearUpdateCommand.name, 'regear-update');
 });

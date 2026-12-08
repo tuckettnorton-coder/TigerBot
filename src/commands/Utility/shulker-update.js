@@ -17,17 +17,17 @@ export function normalizeShulkerFees(fees = {}) {
 export function formatShulkerServiceMessage(rawFees = DEFAULT_SHULKER_FEES) {
   const fees = normalizeShulkerFees(rawFees);
   return [
-    '# Inv/Hotbar Shulker Maker Service',
+    '# Inv/Hotbar Regear Service',
     '',
     '- Pricing is based on the cost of your inventory or hotbar materials.',
-    '- Minimum order: **27 shulker boxes**.',
+    '- Minimum order: **27 regear boxes**.',
     '- Orders must be in multiples of 27 (27, 54, 81, 108, etc.).',
     '',
     '## 💰 Pricing',
-    `- **27–54 Shulkers:** ${fees.smallOrderPriceM}M per shulker box.`,
-    `- **81+ Shulkers:** ${fees.largeOrderPriceM}M per shulker box.`,
+    `- **27–54 Regear Boxes:** ${fees.smallOrderPriceM}M per regear box.`,
+    `- **81+ Regear Boxes:** ${fees.largeOrderPriceM}M per regear box.`,
     '',
-    'These prices do not include the cost of materials inside the shulker boxes.',
+    'These prices do not include the cost of materials inside the regear boxes.',
     '',
     '## 📋 Additional Notes',
     '- Maximum **1 stack** of Respawn Anchors per inventory/hotbar.',
@@ -50,10 +50,10 @@ export function formatShulkerServiceMessage(rawFees = DEFAULT_SHULKER_FEES) {
     '## 💰 Refund Policy',
     `If your order has not been started within 48 hours of payment, you may request a refund. However, a **${fees.refundFeePercent}% fee** will be deducted from your refund.`,
     '',
-    '**Once your shulkers have been made, NO refunds will be issued.**',
+    '**Once your regear boxes have been made, NO refunds will be issued.**',
     '',
     '### WE NEVER GO FIRST',
-    '### Create a `Shulker Service` ticket in <#1504949441650622575> to purchase.',
+    '### Create a `Regear Service` ticket in <#1504949441650622575> to purchase.',
     '',
     '**<@&1528495941328441456>**',
     '',
@@ -62,8 +62,8 @@ export function formatShulkerServiceMessage(rawFees = DEFAULT_SHULKER_FEES) {
 }
 
 export const data = new SlashCommandBuilder()
-  .setName('shulker-update')
-  .setDescription('Edit Shulker Service per-box prices and refund fee')
+  .setName('regear-update')
+  .setDescription('Edit Regear Service per-box prices and refund fee')
   .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
 
 export async function execute(interaction, guildConfig, client) {
@@ -76,7 +76,7 @@ export async function postShulkerService(client, guildId, rawFees) {
   const fees = normalizeShulkerFees(rawFees);
   const channel = await client.channels.fetch(SHULKER_UPDATE_CHANNEL_ID).catch(() => null);
   if (!channel || !channel.guild || channel.guild.id !== guildId || typeof channel.send !== 'function') {
-    throw new Error('The configured Shulker Service update channel is unavailable in this server.');
+    throw new Error('The configured Regear Service update channel is unavailable in this server.');
   }
   const state = await getUpdateState(client, guildId);
   const content = formatShulkerServiceMessage(fees);
@@ -85,9 +85,9 @@ export async function postShulkerService(client, guildId, rawFees) {
     client,
     channel,
     content,
-    matches: message => /^# Inv\/Hotbar shulker maker service(?:\r?\n|$)/i.test(message.content || ''),
+    matches: message => /^# Inv\/Hotbar (?:shulker maker|regear) service(?:\r?\n|$)/i.test(message.content || ''),
     previousMessageIds: [state.shulkerServiceMessageId],
-    label: 'shulker service',
+    label: 'regear service',
     onSaved: async message => {
       const saved = await setUpdateState(client, guildId, {
         shulkerServiceFees: fees,

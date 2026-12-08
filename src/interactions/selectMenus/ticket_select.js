@@ -45,7 +45,7 @@ export default { name:'ticket_select', async execute(interaction) {
       const { primaryShulkerRow } = await import('./shulker_service.js');
       const draft = startShulkerDraft(interaction.guildId,interaction.user.id);
       await interaction.reply({
-        content:'### 📦 Shulker Service\n**Choose one: Inventory or Hotbar?**',
+        content:'### 📦 Regear Service\n**Choose one: Inventory or Hotbar?**',
         components:[primaryShulkerRow(draft.sessionId),ticketCancelRow()],
         ephemeral:true,
       });

@@ -24,6 +24,7 @@ export function resolveRoles(guild, names = []) {
 }
 
 function ticketDefinitionFromCategory(categoryName) {
+  if (String(categoryName || '').toLowerCase() === 'shulker service') return 'shulker_service';
   return Object.entries(TICKET_TYPES).find(([, ticket]) => ticket.categoryName.toLowerCase() === String(categoryName || '').toLowerCase())?.[0] || null;
 }
 
@@ -55,7 +56,7 @@ export function getTicketFromChannel(channel) {
   const typeFromChannelName =
     channel.name.startsWith('building-') ? 'building_services' :
     channel.name.startsWith('digging-') ? 'digging_services' :
-    channel.name.startsWith('shulker-') ? 'shulker_service' :
+    (channel.name.startsWith('regear-') || channel.name.startsWith('shulker-')) ? 'shulker_service' :
     null;
   const typeId = typeFromChannelName || ticketDefinitionFromCategory(categoryName);
   const openerOverwrite = channel.permissionOverwrites?.cache.find((overwrite) => {
@@ -129,7 +130,7 @@ function ticketName(user, code, ticket, answers = {}) {
   if (ticket?.label === 'Building services') return `building-${code}`;
   if (ticket?.label === 'Digging services') return `digging-${code}`;
   if (ticket?.label === 'Support') return `support-${code}`;
-  if (ticket?.label === 'Shulker Service') return `shulker-${code}`;
+  if (ticket?.label === 'Regear Service') return `regear-${code}`;
   if (ticket?.label === 'Middleman service') return `mm-${code}`;
   if (ticket?.label === 'Sponsor a giveaway') {
     const amount = cleanChannelPart(answers.sponsor_amount || 'amount');

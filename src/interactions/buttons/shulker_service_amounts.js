@@ -11,7 +11,7 @@ export default {
     if (!draft || draft.completing || !getShulkerUploadOrder(draft).length
       || Object.keys(draft.screenshots || {}).length) {
       return interaction.reply({
-        content: '❌ This Shulker Service quantity step is unavailable. Please start again.',
+        content: '❌ This Regear Service quantity step is unavailable. Please start again.',
         flags: MessageFlags.Ephemeral,
       });
     }

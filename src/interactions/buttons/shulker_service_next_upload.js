@@ -9,7 +9,7 @@ export default {
     const draft = getShulkerDraft(interaction.guildId, interaction.user.id, sessionId);
     if (!draft || draft.completing) {
       return interaction.reply({
-        content: '❌ This Shulker Service upload step expired. Please start again.',
+        content: '❌ This Regear Service upload step expired. Please start again.',
         flags: MessageFlags.Ephemeral,
       });
     }

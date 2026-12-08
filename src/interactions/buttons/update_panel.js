@@ -4,7 +4,7 @@ const UPDATE_COMMANDS = new Set([
   'spawner-update',
   'digging-update',
   'building-update',
-  'shulker-update',
+  'regear-update',
   'middleman-update',
   'paid-ad-update',
   'giveawayrulesupdate',
@@ -23,7 +23,7 @@ export default {
       return;
     }
 
-    const commandName = args[0];
+    const commandName = args[0] === 'shulker-update' ? 'regear-update' : args[0];
     if (!commandName) {
       await interaction.reply({ content: '❌ No update command was specified.', flags: MessageFlags.Ephemeral }).catch(() => {});
       return;

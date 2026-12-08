@@ -18,7 +18,7 @@ export function buildShulkerAmountsModal(draft) {
   if (!kinds.length) throw new Error('Choose Inventory or Hotbar first.');
   const modal = new ModalBuilder()
     .setCustomId(`shulker_service_quantity:${draft.sessionId}`)
-    .setTitle('Shulker Service Amounts');
+    .setTitle('Regear Service Amounts');
 
   for (const kind of kinds) {
     const name = kind === 'inventory' ? 'Inventory' : 'Hotbar';
@@ -43,7 +43,7 @@ export default {
     const draft = getShulkerDraft(interaction.guildId, interaction.user.id, sessionId);
     if (!draft || draft.completing || Object.keys(draft.screenshots || {}).length) {
       return interaction.reply({
-        content: '❌ The Shulker Service form has expired or the screenshots have already been submitted.',
+        content: '❌ The Regear Service form has expired or the screenshots have already been submitted.',
         flags: MessageFlags.Ephemeral,
       });
     }
@@ -85,7 +85,7 @@ export default {
     });
 
     const summary = kinds.map(kind =>
-      `**${kind === 'inventory' ? 'Inventory' : 'Hotbar'}:** ${amounts[kind === 'inventory' ? 'inventoryAmount' : 'hotbarAmount']} shulkers`).join('\n');
+      `**${kind === 'inventory' ? 'Inventory' : 'Hotbar'}:** ${amounts[kind === 'inventory' ? 'inventoryAmount' : 'hotbarAmount']} regear boxes`).join('\n');
     await interaction.reply({
       content: `### 📸 Screenshot Reminder\n${summary}\n\n**Have you taken screenshots of your selected inventory/hotbar?**\nYou will upload each selected screenshot separately.`,
       components: [

@@ -10,12 +10,12 @@ import {
 export function buildShulkerUpdateModal(fees = DEFAULT_SHULKER_FEES) {
   return new ModalBuilder()
     .setCustomId('shulker_update_modal')
-    .setTitle('Update Shulker Service')
+    .setTitle('Update Regear Service')
     .addComponents(
       new ActionRowBuilder().addComponents(
         new TextInputBuilder()
           .setCustomId('small_order_price')
-          .setLabel('27–54 shulkers: price per box (M)')
+          .setLabel('27–54 regear boxes: price per box (M)')
           .setStyle(TextInputStyle.Short)
           .setRequired(true)
           .setMaxLength(12)
@@ -24,7 +24,7 @@ export function buildShulkerUpdateModal(fees = DEFAULT_SHULKER_FEES) {
       new ActionRowBuilder().addComponents(
         new TextInputBuilder()
           .setCustomId('large_order_price')
-          .setLabel('81+ shulkers: price per box (M)')
+          .setLabel('81+ regear boxes: price per box (M)')
           .setStyle(TextInputStyle.Short)
           .setRequired(true)
           .setMaxLength(12)
@@ -66,15 +66,15 @@ export default {
     }
     try {
       const fees = {
-        smallOrderPriceM: readPriceM(interaction.fields.getTextInputValue('small_order_price'), '27–54 shulkers price'),
-        largeOrderPriceM: readPriceM(interaction.fields.getTextInputValue('large_order_price'), '81+ shulkers price'),
+        smallOrderPriceM: readPriceM(interaction.fields.getTextInputValue('small_order_price'), '27–54 regear boxes price'),
+        largeOrderPriceM: readPriceM(interaction.fields.getTextInputValue('large_order_price'), '81+ regear boxes price'),
         refundFeePercent: readPercent(interaction.fields.getTextInputValue('refund_fee'), 'Refund deduction'),
       };
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       await postShulkerService(client, interaction.guildId, fees);
-      await interaction.editReply({ content: `✅ Shulker Service updated. **27–54:** ${fees.smallOrderPriceM}M per box • **81+:** ${fees.largeOrderPriceM}M per box • **Refund fee:** ${fees.refundFeePercent}%.` });
+      await interaction.editReply({ content: `✅ Regear Service updated. **27–54:** ${fees.smallOrderPriceM}M per box • **81+:** ${fees.largeOrderPriceM}M per box • **Refund fee:** ${fees.refundFeePercent}%.` });
     } catch (error) {
-      const payload = { content: `❌ Shulker Service update failed: ${error.message}` };
+      const payload = { content: `❌ Regear Service update failed: ${error.message}` };
       if (interaction.deferred || interaction.replied) await interaction.editReply(payload).catch(() => {});
       else await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral }).catch(() => {});
     }
