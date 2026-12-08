@@ -12,6 +12,7 @@ import { logger, startupLog, shutdownLog } from './utils/logger.js';
 import { checkBirthdays } from './services/birthdayService.js';
 import { processGiveawaySchedules } from './services/giveawayScheduler.js';
 import { processCloseRequestTimers } from './services/ticketService.js';
+import { processServerBackups } from './services/serverBackupService.js';
 import { processAutoMessages } from './services/autoMessageScheduler.js';
 import { loadCommands, registerCommands as registerSlashCommands } from './handlers/loaders/commandLoader.js';
 import { runSafeTask, handleTaskError, ErrorCodes } from './utils/errorHandler.js';
@@ -277,6 +278,8 @@ class TitanBot extends Client {
       return;
     }
     this.cronJobsStarted = true;
+    cron.schedule('* * * * *', runSafeTask('server_backup_scheduler', () => processServerBackups(this)));
+    void processServerBackups(this).catch(error => logger.warn('Initial server backup failed:', error.message));
 
     cron.schedule('0 6 * * *', runSafeTask('birthday_check', () => checkBirthdays(this)));
     cron.schedule('*/15 * * * *', runSafeTask('counter_update', () => this.updateAllCounters()));
