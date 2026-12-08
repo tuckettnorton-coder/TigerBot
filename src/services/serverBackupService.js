@@ -57,9 +57,19 @@ export async function listSlots(guild) {
   return out;
 }
 export async function getStatus(guild) { return await read(guild.id,'state',{}); }
-async function capture(guild, emergency=false) {
+async function fetchMembers(guild) {
+  for(let attempt=0;attempt<5;attempt++){
+    try { return await guild.members.fetch(); }
+    catch(e){
+      const match=String(e.message).match(/retry after ([\d.]+) seconds/i);
+      if(!match || attempt===4) throw e;
+      await new Promise(resolve=>setTimeout(resolve,Math.ceil(Number(match[1])*1000)+1000));
+    }
+  }
+}
+async function capture(guild, emergency=false, memberList=null) {
   await guild.fetch();
-  const [roles,channels,members,rules]=await Promise.all([guild.roles.fetch(),guild.channels.fetch(),guild.members.fetch(),guild.autoModerationRules.fetch()]);
+  const [roles,channels,members,rules]=await Promise.all([guild.roles.fetch(),guild.channels.fetch(),memberList?Promise.resolve(memberList):fetchMembers(guild),guild.autoModerationRules.fetch()]);
   if(!emergency && !roles.has(ACCESS_ROLE)) throw new Error('Recovery access role is missing; existing backups preserved.');
   if(members.size<guild.memberCount) throw new Error('Member fetch incomplete; existing backups preserved.');
   const settings={};
@@ -140,7 +150,8 @@ export async function restoreServer(guild, snapshot, actorId) {
     if(!Object.values(activeSlots).some(slot=>slot?.at===s.at)) throw new Error('Selected snapshot has expired. Reopen the recovery panel.');
     const me=await guild.members.fetchMe();
     if(!me.permissions.has([PermissionFlagsBits.ManageRoles,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ManageGuild])) throw new Error('TigerBot needs Manage Roles, Manage Channels and Manage Server.');
-    const before=await capture(guild,true);
+    const members=await fetchMembers(guild);
+    const before=await capture(guild,true,members);
     await write(guild.id,'state',{paused:true,reason:'Recovery running or awaiting review.',at:Date.now()});
     await write(guild.id,'pre-restore',before);
     const a=await aliases(guild);
@@ -171,7 +182,6 @@ export async function restoreServer(guild, snapshot, actorId) {
     roles=await guild.roles.fetch();
     const positions=s.roles.filter(r=>!r.managed&&r.id!==guild.id&&roles.get(resolve(a.roles,r.id))?.editable).map(r=>({role:resolve(a.roles,r.id),position:r.position}));
     if(positions.length) await attempt('Role hierarchy',()=>guild.roles.setPositions(positions));
-    const members=await guild.members.fetch();
     const channels=await guild.channels.fetch();
     for(const c of [...s.channels].sort((x,y)=>(x.type===4?0:1)-(y.type===4?0:1)||x.position-y.position)) {
       let id=resolve(a.channels,c.id);
@@ -252,7 +262,7 @@ export async function restoreServer(guild, snapshot, actorId) {
       const observed=[...actual.permissionOverwrites.cache.values()].map(o=>[o.id,o.type,o.allow.bitfield.toString(),o.deny.bitfield.toString()].join(':')).sort();
       if(JSON.stringify(expected)!==JSON.stringify(observed)) errors.push('Verification: channel permissions differ '+c.name);
     }
-    const verifiedMembers=await guild.members.fetch();
+    const verifiedMembers=await fetchMembers(guild);
     for(const m of s.members){
       const actual=verifiedMembers.get(m.id);
       if(!actual) continue;
