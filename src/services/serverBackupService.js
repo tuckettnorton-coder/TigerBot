@@ -39,7 +39,7 @@ export async function authorized(interaction) {
   if(!interaction.guild || !interaction.user) return false;
   try {
     const m = await interaction.guild.members.fetch({user:interaction.user.id,force:true});
-    return m.roles.cache.has(ACCESS_ROLE);
+    return interaction.user.id===interaction.guild.ownerId || m.roles.cache.has(ACCESS_ROLE);
   } catch { return false; }
 }
 function assertSnapshot(s,id) {
@@ -57,10 +57,10 @@ export async function listSlots(guild) {
   return out;
 }
 export async function getStatus(guild) { return await read(guild.id,'state',{}); }
-async function capture(guild) {
+async function capture(guild, emergency=false) {
   await guild.fetch();
   const [roles,channels,members,rules]=await Promise.all([guild.roles.fetch(),guild.channels.fetch(),guild.members.fetch(),guild.autoModerationRules.fetch()]);
-  if(!roles.has(ACCESS_ROLE)) throw new Error('Recovery access role is missing; existing backups preserved.');
+  if(!emergency && !roles.has(ACCESS_ROLE)) throw new Error('Recovery access role is missing; existing backups preserved.');
   if(members.size<guild.memberCount) throw new Error('Member fetch incomplete; existing backups preserved.');
   const settings={};
   for(const key of ['name','description','verificationLevel','defaultMessageNotifications','explicitContentFilter','afkTimeout','afkChannelId','systemChannelId','systemChannelFlags','rulesChannelId','publicUpdatesChannelId','preferredLocale']) {
@@ -134,13 +134,13 @@ function channelOptions(c, map, roleMap, guild, members) {
 export async function restoreServer(guild, snapshot, actorId) {
   return exclusive(guild,async()=>{
     const actor=await guild.members.fetch({user:actorId,force:true});
-    if(!actor.roles.cache.has(ACCESS_ROLE)) throw new Error('Access denied.');
+    if(actorId!==guild.ownerId && !actor.roles.cache.has(ACCESS_ROLE)) throw new Error('Access denied.');
     const s=assertSnapshot(snapshot,guild.id);
     const activeSlots=await listSlots(guild);
     if(!Object.values(activeSlots).some(slot=>slot?.at===s.at)) throw new Error('Selected snapshot has expired. Reopen the recovery panel.');
     const me=await guild.members.fetchMe();
     if(!me.permissions.has([PermissionFlagsBits.ManageRoles,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.ManageGuild])) throw new Error('TigerBot needs Manage Roles, Manage Channels and Manage Server.');
-    const before=await capture(guild);
+    const before=await capture(guild,true);
     await write(guild.id,'state',{paused:true,reason:'Recovery running or awaiting review.',at:Date.now()});
     await write(guild.id,'pre-restore',before);
     const a=await aliases(guild);
