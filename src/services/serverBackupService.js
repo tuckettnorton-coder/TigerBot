@@ -5,7 +5,7 @@ import { ChannelType, PermissionFlagsBits } from 'discord.js';
 import { logger } from '../utils/logger.js';
 
 export const ACCESS_ROLE = '1476355316877758627';
-export const SLOTS = { hourly: 3600000, sixhour: 21600000, daily: 86400000 };
+export const SLOTS = { hourly: 3600000, sixhour: 21600000, daily: 86400000, weekly: 604800000 };
 const ROOT = path.join(process.env.TIGERBOT_DATA_DIR || process.env.DATA_DIR || (process.env.TIGERBOT_STORAGE_FILE ? path.dirname(path.resolve(process.env.TIGERBOT_STORAGE_FILE)) : path.join(process.cwd(), 'data')), 'server-backups');
 const TYPES = new Set([0,2,4,5,13,15,16]);
 const busy = new Set();
@@ -97,6 +97,16 @@ async function aliases(guild) { return await read(guild.id,'aliases',{roles:{},c
 async function rotate(guild) {
   return exclusive(guild,async()=>{
     const state=await getStatus(guild);
+    // One-time migration: start all four schedules from a fresh successful capture.
+    if((await read(guild.id,'schedule-version',{})).version!==2){
+      const fresh=await capture(guild);
+      const previous=await listSlots(guild);
+      await write(guild.id,'before-schedule-reset',{at:Date.now(),slots:previous});
+      for(const k of Object.keys(SLOTS)) await write(guild.id,k,fresh);
+      await write(guild.id,'schedule-version',{version:2});
+      await write(guild.id,'state',{...state,paused:false,reason:null,acceptedAt:fresh.at,scheduleVersion:2});
+      return;
+    }
     if(state.paused && state.reason!=='Recovery running or awaiting review.') return;
     // A legacy completed recovery left rotation paused indefinitely. The exclusive lock prevents overlap with active recovery.
     if(state.paused){await write(guild.id,'state',{paused:false,acceptedAt:Date.now()});state.paused=false;state.acceptedAt=Date.now();}
