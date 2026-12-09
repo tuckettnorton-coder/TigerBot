@@ -107,25 +107,13 @@ async function rotate(guild) {
       await write(guild.id,'state',{...state,paused:false,reason:null,acceptedAt:fresh.at,scheduleVersion:2});
       return;
     }
-    if(state.paused && state.reason!=='Recovery running or awaiting review.') return;
-    // A legacy completed recovery left rotation paused indefinitely. The exclusive lock prevents overlap with active recovery.
+    if(state.paused && !['Recovery running or awaiting review.','At least three channels or roles disappeared since the last snapshot.'].includes(state.reason)) return;
+    // Clear legacy recovery and deletion-count pauses. Normal channel/role changes do not stop scheduled backups.
     if(state.paused){await write(guild.id,'state',{paused:false,acceptedAt:Date.now()});state.paused=false;state.acceptedAt=Date.now();}
     const slots=await listSlots(guild);
     const due=Object.keys(SLOTS).filter(k=>!slots[k]||Date.now()-slots[k].at>=SLOTS[k]);
     if(!due.length) return;
     const s=await capture(guild);
-    const newest=Object.values(slots).filter(Boolean).sort((a,b)=>b.at-a.at)[0];
-    if(newest && !(state.acceptedAt > newest.at)) {
-      const a=await aliases(guild);
-      const present=new Set([...s.roles,...s.channels].map(x=>x.id));
-      const missing=newest.roles.filter(r=>!r.managed&&!present.has(resolve(a.roles,r.id))).length+
-        newest.channels.filter(c=>!present.has(resolve(a.channels,c.id))).length;
-      if(missing>=3) {
-        await write(guild.id,'state',{paused:true,reason:'At least three channels or roles disappeared since the last snapshot.',at:Date.now()});
-        logger.warn('Server backup rotation paused for guild '+guild.id);
-        return;
-      }
-    }
     for(const k of due) await write(guild.id,k,s);
   });
 }
