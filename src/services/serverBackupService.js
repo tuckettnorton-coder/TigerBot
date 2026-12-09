@@ -67,9 +67,20 @@ async function fetchMembers(guild) {
     }
   }
 }
+async function fetchAllBans(guild){
+  const out=[]; let after;
+  for(;;){
+    const page=await guild.bans.fetch({limit:1000,...(after?{after}:{})});
+    for(const ban of page.values()) out.push({id:ban.user.id,reason:ban.reason??null});
+    if(page.size<1000) return out;
+    const next=[...page.keys()].reduce((a,b)=>BigInt(a)>BigInt(b)?a:b);
+    if(next===after) throw new Error('Ban pagination did not advance');
+    after=next;
+  }
+}
 async function capture(guild, emergency=false, memberList=null) {
   await guild.fetch();
-  const [roles,channels,members,rules]=await Promise.all([guild.roles.fetch(),guild.channels.fetch(),memberList?Promise.resolve(memberList):fetchMembers(guild),guild.autoModerationRules.fetch()]);
+  const [roles,channels,members,rules,bans]=await Promise.all([guild.roles.fetch(),guild.channels.fetch(),memberList?Promise.resolve(memberList):fetchMembers(guild),guild.autoModerationRules.fetch(),fetchAllBans(guild)]);
   if(!emergency && !roles.has(ACCESS_ROLE)) throw new Error('Recovery access role is missing; existing backups preserved.');
   if(members.size<guild.memberCount) throw new Error('Member fetch incomplete; existing backups preserved.');
   const settings={};
@@ -78,13 +89,13 @@ async function capture(guild, emergency=false, memberList=null) {
     if(v!==undefined) settings[key]=key==='systemChannelFlags'?v.bitfield:v;
   }
   return {
-    version:1,guildId:guild.id,at:Date.now(),settings,
+    version:1,guildId:guild.id,at:Date.now(),settings,bans,
     roles:[...roles.values()].map(r=>({id:r.id,name:r.name,color:r.color,colors:r.colors?{primaryColor:r.colors.primaryColor,secondaryColor:r.colors.secondaryColor,tertiaryColor:r.colors.tertiaryColor}:undefined,hoist:r.hoist,mentionable:r.mentionable,permissions:r.permissions.bitfield.toString(),position:r.rawPosition,managed:r.managed,unicodeEmoji:r.unicodeEmoji})),
     channels:[...channels.values()].filter(c=>c&&TYPES.has(c.type)).map(c=>({
       id:c.id,name:c.name,type:c.type,parentId:c.parentId,position:c.rawPosition,topic:c.topic,nsfw:c.nsfw,rateLimitPerUser:c.rateLimitPerUser,bitrate:c.bitrate,userLimit:c.userLimit,rtcRegion:c.rtcRegion,videoQualityMode:c.videoQualityMode,defaultAutoArchiveDuration:c.defaultAutoArchiveDuration,defaultThreadRateLimitPerUser:c.defaultThreadRateLimitPerUser,defaultSortOrder:c.defaultSortOrder,defaultForumLayout:c.defaultForumLayout,availableTags:c.availableTags?.map(t=>({name:t.name,moderated:t.moderated,emoji:t.emoji})),defaultReactionEmoji:c.defaultReactionEmoji,
       overwrites:[...c.permissionOverwrites.cache.values()].map(o=>({id:o.id,type:o.type,allow:o.allow.bitfield.toString(),deny:o.deny.bitfield.toString()}))
     })),
-    members:[...members.values()].map(m=>({id:m.id,roles:[...m.roles.cache.keys()].filter(id=>id!==guild.id)})),
+    members:[...members.values()].map(m=>({id:m.id,timeoutUntil:m.communicationDisabledUntilTimestamp??null,roles:[...m.roles.cache.keys()].filter(id=>id!==guild.id)})),
     rules:[...rules.values()].map(r=>({id:r.id,name:r.name,eventType:r.eventType,triggerType:r.triggerType,triggerMetadata:r.triggerMetadata,actions:r.actions,enabled:r.enabled,exemptRoles:[...r.exemptRoles.keys()],exemptChannels:[...r.exemptChannels.keys()]}))
   };
 }
@@ -155,7 +166,7 @@ export async function restoreServer(guild, snapshot, actorId) {
     await write(guild.id,'state',{paused:true,reason:'Recovery in progress; inspect if interrupted.',at:Date.now()});
     await write(guild.id,'pre-restore',before);
     const a=await aliases(guild);
-    const errors=[]; const counts={roles:0,channels:0,members:0,rules:0,removed:0};
+    const errors=[]; const counts={roles:0,channels:0,members:0,rules:0,removed:0,bans:0,timeouts:0};
     const attempt=async(label,fn)=>{try{return await fn();}catch(e){errors.push(label+': '+e.message);return null;}};
     const saveAliases=()=>write(guild.id,'aliases',a);
     let roles=await guild.roles.fetch();
@@ -211,6 +222,35 @@ export async function restoreServer(guild, snapshot, actorId) {
       }
       if(changed) counts.members++;
     }
+    // Old snapshots lack moderation data: never interpret missing data as an empty ban list.
+    if(Array.isArray(s.bans)){
+      if(!me.permissions.has(PermissionFlagsBits.BanMembers)) errors.push('Cannot restore bans: missing Ban Members permission');
+      else {
+        const current=await attempt('Fetch current bans',()=>fetchAllBans(guild));
+        if(current){
+          const wanted=new Map(s.bans.map(b=>[b.id,b]));
+          const existing=new Set(current.map(b=>b.id));
+          for(const b of current) if(!wanted.has(b.id)){
+            if(await attempt('Unban '+b.id,async()=>{await guild.bans.remove(b.id,reason);return true;})) counts.bans++;
+          }
+          for(const b of s.bans) if(!existing.has(b.id)){
+            if(await attempt('Restore ban '+b.id,async()=>{await guild.bans.create(b.id,{reason:b.reason||reason,deleteMessageSeconds:0});return true;})) counts.bans++;
+          }
+        }
+      }
+    } else errors.push('Selected backup predates ban recovery; bans unchanged.');
+    for(const m of s.members){
+      if(!Object.hasOwn(m,'timeoutUntil')) continue;
+      const member=members.get(m.id);
+      if(!member) continue;
+      const now=Date.now();
+      const desired=m.timeoutUntil>now?m.timeoutUntil:null;
+      const current=member.communicationDisabledUntilTimestamp>now?member.communicationDisabledUntilTimestamp:null;
+      if(current===desired) continue;
+      if(!me.permissions.has(PermissionFlagsBits.ModerateMembers)||!member.moderatable){errors.push('Cannot restore timeout for '+m.id);continue;}
+      if(await attempt('Restore timeout '+m.id,()=>member.disableCommunicationUntil(desired,reason))) counts.timeouts++;
+    }
+    if(!s.members.some(m=>Object.hasOwn(m,'timeoutUntil'))) errors.push('Selected backup predates timeout recovery; timeouts unchanged.');
     const settings={...s.settings,reason};
     for(const key of ['afkChannelId','systemChannelId','rulesChannelId','publicUpdatesChannelId']){
       if(key in settings){const id=settings[key];delete settings[key];if(!id||guild.channels.cache.has(resolve(a.channels,id)))settings[key.slice(0,-2)]=id?resolve(a.channels,id):null;}
