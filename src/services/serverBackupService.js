@@ -124,11 +124,11 @@ async function recoverReturningMembers(guild){
   }
   await write(guild.id,'returning-members',pending);
 }
-async function recoverKicks(guild,s,members,counts,errors){
+async function recoverKicks(guild,s,members,counts,errors,unbanned){
   const me=await guild.members.fetchMe();
-  if(!me.permissions.has(PermissionFlagsBits.ViewAuditLog)){errors.push('Kick recovery needs View Audit Log');return;}
+  if(!me.permissions.has(PermissionFlagsBits.ViewAuditLog)){errors.push('Kick recovery needs View Audit Log');}
   const kicked=new Set();let before;
-  for(;;){
+  while(me.permissions.has(PermissionFlagsBits.ViewAuditLog)){
     const page=await guild.fetchAuditLogs({type:AuditLogEvent.MemberKick,limit:100,...(before?{before}:{})});
     for(const e of page.entries.values()) if(e.createdTimestamp>s.at&&e.targetId) kicked.add(e.targetId);
     const last=page.entries.last();
@@ -138,19 +138,22 @@ async function recoverKicks(guild,s,members,counts,errors){
   const banned=new Set((await fetchAllBans(guild)).map(b=>b.id));
   const pending=await read(guild.id,'returning-members',{});
   const channel=guild.channels.cache.filter(c=>c.type===ChannelType.GuildText&&c.permissionsFor(me)?.has(PermissionFlagsBits.CreateInstantInvite)&&c.permissionsFor(guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel)).first();
-  for(const m of s.members){
-    if(members.has(m.id)||!kicked.has(m.id)||banned.has(m.id)||pending[m.id]) continue;
+  const candidates=new Map(s.members.map(m=>[m.id,m]));
+  for(const id of unbanned) if(!candidates.has(id)) candidates.set(id,{id,roles:[]});
+  for(const m of candidates.values()){
+    if(members.has(m.id)||(!kicked.has(m.id)&&!unbanned.has(m.id))||banned.has(m.id)||pending[m.id]) continue;
     pending[m.id]={at:Date.now(),roles:m.roles};
     await write(guild.id,'returning-members',pending);
-    counts.kicks++;
+    const wasBanned=unbanned.has(m.id);
+    if(wasBanned) counts.unbanInvites++;else counts.kicks++;
     if(!channel){errors.push('No public invite channel for kicked member '+m.id);continue;}
     let invite;
     try{
       invite=await channel.createInvite({maxAge:86400,maxUses:1,unique:true,reason});
       const user=await guild.client.users.fetch(m.id);
       await user.send('You were removed from '+guild.name+' after a server backup. If you wish to return, use this recovery invite (expires in 24 hours): '+invite.url);
-      counts.kickDMs++;
-    }catch(e){if(invite) await invite.delete(reason).catch(()=>{});errors.push('Kick recovery DM '+m.id+': '+e.message);}
+      if(wasBanned) counts.unbanDMs++;else counts.kickDMs++;
+    }catch(e){if(invite) await invite.delete(reason).catch(()=>{});errors.push('Recovery invite DM '+m.id+': '+e.message);}
   }
 }
 async function rotate(guild) {
@@ -215,7 +218,8 @@ export async function restoreServer(guild, snapshot, actorId) {
     await write(guild.id,'state',{paused:true,reason:'Recovery in progress; inspect if interrupted.',at:Date.now()});
     await write(guild.id,'pre-restore',before);
     const a=await aliases(guild);
-    const errors=[]; const counts={roles:0,channels:0,members:0,rules:0,removed:0,bans:0,timeouts:0,kicks:0,kickDMs:0};
+    const unbanned=new Set();
+    const errors=[]; const counts={roles:0,channels:0,members:0,rules:0,removed:0,bans:0,timeouts:0,kicks:0,kickDMs:0,unbanInvites:0,unbanDMs:0};
     const attempt=async(label,fn)=>{try{return await fn();}catch(e){errors.push(label+': '+e.message);return null;}};
     const saveAliases=()=>write(guild.id,'aliases',a);
     let roles=await guild.roles.fetch();
@@ -280,7 +284,7 @@ export async function restoreServer(guild, snapshot, actorId) {
           const wanted=new Map(s.bans.map(b=>[b.id,b]));
           const existing=new Set(current.map(b=>b.id));
           for(const b of current) if(!wanted.has(b.id)){
-            if(await attempt('Unban '+b.id,async()=>{await guild.bans.remove(b.id,reason);return true;})) counts.bans++;
+            if(await attempt('Unban '+b.id,async()=>{await guild.bans.remove(b.id,reason);unbanned.add(b.id);return true;})) counts.bans++;
           }
           for(const b of s.bans) if(!existing.has(b.id)){
             if(await attempt('Restore ban '+b.id,async()=>{await guild.bans.create(b.id,{reason:b.reason||reason,deleteMessageSeconds:0});return true;})) counts.bans++;
@@ -360,7 +364,7 @@ export async function restoreServer(guild, snapshot, actorId) {
       const observed=[...actual.roles.cache.keys()].filter(id=>id!==guild.id).sort();
       if(JSON.stringify(expected)!==JSON.stringify(observed)) errors.push('Verification: member roles differ '+m.id);
     }
-    await attempt('Kick recovery',async()=>{await recoverKicks(guild,s,verifiedMembers,counts,errors);return true;});
+    await attempt('Kick recovery',async()=>{await recoverKicks(guild,s,verifiedMembers,counts,errors,unbanned);return true;});
     await write(guild.id,'last-report',{at:Date.now(),snapshotAt:s.at,actorId,counts,errors});
     // Resume scheduled rotation after a completed recovery; retain original slot timestamps.
     await write(guild.id,'state',{paused:false,acceptedAt:Date.now()});
