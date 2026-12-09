@@ -7,6 +7,7 @@ import { getLatestUpdateDataFast, getUpdateState, setUpdateState } from '../../u
 import { upsertUpdateMessage } from '../../utils/updateMessage.js';
 
 export const BOT_SERVICES_CHANNEL_ID = '1579924328554823790';
+const BOT_SERVICES_PING_ROLE_ID = '1528495941328441456';
 export const BOT_SERVICE_TYPES = ['bot_support', 'custom_bot'];
 export const DEFAULT_BOT_SERVICE_PRICING = [
   '# 🤖 Custom Discord Bot Price',
@@ -60,7 +61,8 @@ export async function postBotServicesPanel(client, guildId, content = null) {
   const message = await upsertUpdateMessage({
     client,
     channel,
-    content: messageContent,
+    content: `<@&${BOT_SERVICES_PING_ROLE_ID}>\n\n${messageContent}`,
+    allowedMentions: { parse: [], roles: [BOT_SERVICES_PING_ROLE_ID] },
     components: [buildBotServicesMenu()],
     matches: (item) => item.components?.some((row) => row.components?.some((component) => component.customId === 'bot_ticket_select')),
     previousMessageIds: state.botServicesPanelChannelId === channel.id ? [state.botServicesPanelMessageId] : [],

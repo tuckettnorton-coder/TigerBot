@@ -43,6 +43,7 @@ export async function upsertUpdateMessage({
   channel,
   content,
   components,
+  allowedMentions,
   matches,
   previousMessageIds = [],
   onSaved = async () => {},
@@ -56,6 +57,9 @@ export async function upsertUpdateMessage({
 
   const payload = { content };
   if (Array.isArray(components)) payload.components = components;
+  if (allowedMentions !== undefined) payload.allowedMentions = allowedMentions;
+  // Explicit mentions are sent only with a fresh post, not reconciliation edits.
+  const editPayload = allowedMentions === undefined ? payload : { ...payload, allowedMentions: { parse: [] } };
 
   return withUpdatePostLock(channel.id, async () => {
     const candidates = new Map();
@@ -99,7 +103,7 @@ export async function upsertUpdateMessage({
         // Keep and update one existing message if deletion is blocked. Do not
         // send a new one while an old copy is known to still exist.
         canonical = failedDeletes[0];
-        canonical = await canonical.edit(payload);
+        canonical = await canonical.edit(editPayload);
 
         for (const leftover of ordered) {
           if (leftover.id === canonical.id || failedDeletes.includes(leftover)) continue;
@@ -122,7 +126,7 @@ export async function upsertUpdateMessage({
 
     // If another request posted concurrently, retain the newest matching post.
     try {
-      canonical = await canonical.edit(payload);
+      canonical = await canonical.edit(editPayload);
     } catch (error) {
       logger.warn(`Could not refresh canonical ${label} message ${canonical.id}:`, error?.message || error);
     }
