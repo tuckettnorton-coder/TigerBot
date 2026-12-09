@@ -29,8 +29,6 @@ export default {
     .setDescription('Manage the TigerBot ticket panel')
     .setDMPermission(false)
     .addSubcommand((sub) => sub.setName('post').setDescription('Post the Tiger Market ticket selection panel'))
-    .addSubcommand((sub) => sub.setName('staff').setDescription('Post the Staff application panel'))
-    .addSubcommand((sub) => sub.setName('builder').setDescription('Post the Builder/Digger application panel'))
     .addSubcommandGroup((group) => group.setName('bot').setDescription('Bot services ticket panel')
       .addSubcommand((sub) => sub.setName('post').setDescription('Post the Bot Support and Custom Bot panel'))),
 
@@ -55,23 +53,7 @@ export default {
     }
     if (group) return interaction.reply({ content: 'Unknown ticket panel command.', ephemeral: true });
 
-    if (subcommand === 'pm') return interaction.reply({ content: 'This application is no longer available.', ephemeral: true });
-    if (subcommand !== 'post') {
-      try {
-        const { publicPanel } = await import('../Community/modules/tigerApplications.js');
-        await interaction.channel.send(publicPanel(subcommand));
-        await interaction.reply({
-          content: `✅ ${subcommand === 'staff' ? 'Staff' : 'Builder/Digger'} application panel posted.`,
-          ephemeral: true,
-        });
-      } catch (error) {
-        await interaction.reply({
-          content: `❌ I could not post the application panel: ${error.message}`,
-          ephemeral: true,
-        }).catch(() => {});
-      }
-      return;
-    }
+    if (subcommand !== 'post') return interaction.reply({ content: 'Use /staff panel post for staff applications.', ephemeral: true });
 
     await interaction.deferReply({ ephemeral: true });
 
