@@ -137,21 +137,24 @@ async function recoverKicks(guild,s,members,counts,errors,unbanned){
   }
   const banned=new Set((await fetchAllBans(guild)).map(b=>b.id));
   const pending=await read(guild.id,'returning-members',{});
-  const channel=guild.channels.cache.filter(c=>c.type===ChannelType.GuildText&&c.permissionsFor(me)?.has(PermissionFlagsBits.CreateInstantInvite)&&c.permissionsFor(guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel)).first();
+  const channels=guild.channels.cache.filter(c=>c.type===ChannelType.GuildText&&c.permissionsFor(me)?.has(PermissionFlagsBits.CreateInstantInvite)&&c.permissionsFor(guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel));
+  const channel=channels.get(guild.systemChannelId)||channels.first();
   const candidates=new Map(s.members.map(m=>[m.id,m]));
   for(const id of unbanned) if(!candidates.has(id)) candidates.set(id,{id,roles:[]});
   for(const m of candidates.values()){
-    if(members.has(m.id)||(!kicked.has(m.id)&&!unbanned.has(m.id))||banned.has(m.id)||pending[m.id]) continue;
-    pending[m.id]={at:Date.now(),roles:m.roles};
+    if(members.has(m.id)||(!kicked.has(m.id)&&!unbanned.has(m.id))||banned.has(m.id)||pending[m.id]?.dmSentAt) continue;
+    pending[m.id]={at:Date.now(),roles:m.roles,dmSentAt:null};
     await write(guild.id,'returning-members',pending);
     const wasBanned=unbanned.has(m.id);
     if(wasBanned) counts.unbanInvites++;else counts.kicks++;
-    if(!channel){errors.push('No public invite channel for kicked member '+m.id);continue;}
+    if(!channel){errors.push('No public invite channel with Create Invite permission for '+m.id);continue;}
     let invite;
     try{
       invite=await channel.createInvite({maxAge:86400,maxUses:1,unique:true,reason});
       const user=await guild.client.users.fetch(m.id);
       await user.send('You were removed from '+guild.name+' after a server backup. If you wish to return, use this recovery invite (expires in 24 hours): '+invite.url);
+      pending[m.id].dmSentAt=Date.now();
+      await write(guild.id,'returning-members',pending);
       if(wasBanned) counts.unbanDMs++;else counts.kickDMs++;
     }catch(e){if(invite) await invite.delete(reason).catch(()=>{});errors.push('Recovery invite DM '+m.id+': '+e.message);}
   }
@@ -161,7 +164,7 @@ async function rotate(guild) {
     if(await read(guild.id,'returning-members')) await recoverReturningMembers(guild);
     const state=await getStatus(guild);
     // One-time migration: start all four schedules from a fresh successful capture.
-    if((await read(guild.id,'schedule-version',{})).version!==2){
+    if((await read(guild.id,'schedule-version',{})).version!==2 && !(await read(guild.id,'hourly'))){
       const fresh=await capture(guild);
       const previous=await listSlots(guild);
       await write(guild.id,'before-schedule-reset',{at:Date.now(),slots:previous});
@@ -174,10 +177,14 @@ async function rotate(guild) {
     // Clear legacy recovery and deletion-count pauses. Normal channel/role changes do not stop scheduled backups.
     if(state.paused){await write(guild.id,'state',{paused:false,acceptedAt:Date.now()});state.paused=false;state.acceptedAt=Date.now();}
     const slots=await listSlots(guild);
-    const due=Object.keys(SLOTS).filter(k=>!slots[k]||Date.now()-slots[k].at>=SLOTS[k]);
+    const now=Date.now();
+    const due=Object.keys(SLOTS).filter(k=>!slots[k]||now-slots[k].at>=SLOTS[k]);
     if(!due.length) return;
     const s=await capture(guild);
-    for(const k of due) await write(guild.id,k,s);
+    for(const k of due){
+      await write(guild.id,k,s);
+      logger.info('Server backup saved '+guild.id+' '+k+' at '+new Date(s.at).toISOString());
+    }
   });
 }
 export async function processServerBackups(client) {
