@@ -59,7 +59,7 @@ export default {
                 const welcomeMessage = formatWelcomeMessage(
                     welcomeConfig.welcomeMessage || welcomeConfig.welcomeEmbed?.description || botConfig.welcome?.defaultWelcomeMessage || 'Welcome {user} to {server}!',
                     formatData
-                );
+                ).replace(/(?:\r?\n[ \t]*)+(?:\*\*|__)?Make sure to check out\b[\s\S]*$/i, '');
 
                 const messageContent = welcomeConfig.welcomePing ? user.toString() : null;
 
