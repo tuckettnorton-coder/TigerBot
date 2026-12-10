@@ -14,8 +14,10 @@ import {
     isUserRateLimited,
     recordUserInteraction,
     createGiveawayEmbed,
-    createGiveawayButtons
+    createGiveawayButtons,
+    createEndedGiveawayRows
 } from '../services/giveawayService.js';
+import { openAutoClaimWindow } from '../services/autoGiveawayClaims.js';
 import { logEvent, EVENT_TYPES } from '../services/loggingService.js';
 
 function decodeInvisibleRunKey(content = '') {
@@ -218,18 +220,17 @@ export const giveawayEndHandler = {
             giveaway.winnerIds = winners;
             giveaway.endedAt = new Date().toISOString();
             giveaway.endedBy = interaction.user.id;
+            openAutoClaimWindow(giveaway);
 
             await saveGiveaway(client, interaction.guildId, giveaway);
 
             logger.info(`Giveaway ended via button by ${interaction.user.tag}: ${interaction.message.id}`);
 
             const updatedEmbed = createGiveawayEmbed(giveaway, 'ended', winners);
-            const updatedRow = createGiveawayButtons(true);
-
             await interaction.message.edit({
                 content: '🎉 **GIVEAWAY ENDED** 🎉',
                 embeds: [updatedEmbed],
-                components: [updatedRow]
+                components: createEndedGiveawayRows(giveaway)
             });
 
             try {
@@ -306,6 +307,7 @@ export const giveawayRerollHandler = {
                 return replyUserError(interaction, { type: ErrorTypes.PERMISSION, message: 'You need the \'Manage Server\' permission to reroll a giveaway.' });
             }
 
+            await Mutex.runExclusive(`giveaway:${interaction.message.id}`, async () => {
             const guildGiveaways = await getGuildGiveaways(client, interaction.guildId);
             const giveaway = guildGiveaways.find(g => g.messageId === interaction.message.id);
 
@@ -343,18 +345,17 @@ export const giveawayRerollHandler = {
             giveaway.winnerIds = newWinners;
             giveaway.rerolledAt = new Date().toISOString();
             giveaway.rerolledBy = interaction.user.id;
+            openAutoClaimWindow(giveaway);
 
             await saveGiveaway(client, interaction.guildId, giveaway);
 
             logger.info(`Giveaway rerolled via button by ${interaction.user.tag}: ${interaction.message.id}`);
 
             const updatedEmbed = createGiveawayEmbed(giveaway, 'reroll', newWinners);
-            const updatedRow = createGiveawayButtons(true);
-
             await interaction.message.edit({
                 content: '🔄 **GIVEAWAY REROLLED** 🔄',
                 embeds: [updatedEmbed],
-                components: [updatedRow]
+                components: createEndedGiveawayRows(giveaway)
             });
 
             try {
@@ -399,6 +400,7 @@ export const giveawayRerollHandler = {
                 flags: MessageFlags.Ephemeral
             });
 
+            });
         } catch (error) {
             logger.error('Error in giveaway reroll handler:', error);
             await handleInteractionError(interaction, error, {

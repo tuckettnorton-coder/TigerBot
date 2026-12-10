@@ -1,5 +1,6 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { createEmbed } from '../utils/embeds.js';
+import { autoClaimDeadline, autoClaimRound } from './autoGiveawayClaims.js';
 
 const rateLimits = new Map();
 
@@ -40,7 +41,18 @@ export function createGiveawayEmbed(giveaway, status = 'active', winners = []) {
     { name: 'Entries', value: String((giveaway.participants || []).length), inline: true }
   ];
   if (!ended) fields.push({ name: 'Ends', value: '<t:' + Math.floor(new Date(giveaway.endsAt).getTime() / 1000) + ':R>', inline: false });
-  else fields.push({ name: 'Winner(s)', value: winnerText, inline: false });
+  else {
+    const claimRound = autoClaimRound(giveaway);
+    const numbered = claimRound && ids.length
+      ? ids.map((id, index) => `${index + 1}. <@${id}>`).join('\n')
+      : winnerText;
+    fields.push({ name: 'Winner(s)', value: numbered, inline: false });
+    if (claimRound && ids.length) fields.push({
+      name: 'Claim your prize',
+      value: `Use your numbered green Claim button below before <t:${Math.floor(autoClaimDeadline(giveaway) / 1000)}:F> (<t:${Math.floor(autoClaimDeadline(giveaway) / 1000)}:R>). Only the corresponding winner may claim.`,
+      inline: false,
+    });
+  }
   return createEmbed({
     title: ended ? (status === 'reroll' ? 'Giveaway Rerolled' : 'Giveaway Ended') : 'Giveaway',
     description: (giveaway.description || 'Click **Enter Giveaway** below to enter!') + '\n\nMake sure to check out <#1513947221815590932> ! **Daily Giveaways have a 24-hour claim time.**',
@@ -63,4 +75,23 @@ export function createGiveawayButtons(ended = false) {
     );
   }
   return row;
+}
+
+/** Preserve the existing admin controls and add up to 20 winner-specific buttons. */
+export function createEndedGiveawayRows(giveaway) {
+  const rows = [createGiveawayButtons(true)];
+  const round = autoClaimRound(giveaway);
+  if (!round) return rows;
+  const winners = (giveaway.winnerIds || []).slice(0, 20);
+  for (let start = 0; start < winners.length; start += 5) {
+    const row = new ActionRowBuilder();
+    for (const [offset, id] of winners.slice(start, start + 5).entries()) {
+      row.addComponents(new ButtonBuilder()
+        .setCustomId(`auto_giveaway_claim:${id}:${round}`)
+        .setLabel(winners.length === 1 ? 'Claim Giveaway' : `Claim #${start + offset + 1}`)
+        .setStyle(ButtonStyle.Success));
+    }
+    rows.push(row);
+  }
+  return rows;
 }

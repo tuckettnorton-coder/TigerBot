@@ -1,6 +1,8 @@
 import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { saveGiveaway, getGuildGiveaways } from '../../utils/giveaways.js';
-import { createGiveawayEmbed, createGiveawayButtons, selectWinners, formatGiveawayWinnerMessage } from '../../services/giveawayService.js';
+import { createGiveawayEmbed, createGiveawayButtons, selectWinners, formatGiveawayWinnerMessage, createEndedGiveawayRows } from '../../services/giveawayService.js';
+import { openAutoClaimWindow } from '../../services/autoGiveawayClaims.js';
+import { Mutex } from '../../utils/mutex.js';
 
 function parseDuration(input) {
   const match = String(input || '').trim().toLowerCase().match(/^(\d+)\\s*(s|m|h|d|w)$/);
@@ -16,13 +18,14 @@ async function finish(client, guildId, giveaway, reroll = false) {
   giveaway.isEnded = true;
   giveaway.winnerIds = winners;
   giveaway.endedAt = new Date().toISOString();
+  openAutoClaimWindow(giveaway);
   await saveGiveaway(client, guildId, giveaway);
   const channel = await client.channels.fetch(giveaway.channelId).catch(() => null);
   const message = channel ? await channel.messages.fetch(giveaway.messageId).catch(() => null) : null;
   if (message) await message.edit({
     content: reroll ? 'GIVEAWAY REROLLED' : 'GIVEAWAY ENDED',
     embeds: [createGiveawayEmbed(giveaway, reroll ? 'reroll' : 'ended', winners)],
-    components: [createGiveawayButtons(true)]
+    components: createEndedGiveawayRows(giveaway)
   });
   if (channel) await channel.send(formatGiveawayWinnerMessage(winners, giveaway.prize));
   return winners;
@@ -105,11 +108,14 @@ export default {
       return interaction.reply({content:text, flags:MessageFlags.Ephemeral});
     }
     const id = interaction.options.getString('message_id');
-    const giveaway = giveaways.find(g => g.messageId === id);
+    return Mutex.runExclusive(`giveaway:${id}`, async () => {
+    const latest = await getGuildGiveaways(client, interaction.guildId);
+    const giveaway = latest.find(g => g.messageId === id);
     if (!giveaway) return interaction.reply({content:'Giveaway not found.', flags:MessageFlags.Ephemeral});
     if (sub === 'end' && giveaway.ended) return interaction.reply({content:'This giveaway has already ended.', flags:MessageFlags.Ephemeral});
     if (sub === 'reroll' && !giveaway.ended) return interaction.reply({content:'This giveaway has not ended yet.', flags:MessageFlags.Ephemeral});
     await finish(client, interaction.guildId, giveaway, sub === 'reroll');
     return interaction.reply({content:sub === 'reroll' ? 'Giveaway rerolled.' : 'Giveaway ended.', flags:MessageFlags.Ephemeral});
+    });
   }
 };

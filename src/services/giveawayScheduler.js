@@ -1,5 +1,6 @@
 import { getGuildGiveaways, saveGiveaway, getAutoGiveaways, saveAutoGiveaway } from '../utils/giveaways.js';
-import { createGiveawayEmbed, createGiveawayButtons, selectWinners, formatGiveawayWinnerMessage } from './giveawayService.js';
+import { createGiveawayEmbed, createGiveawayButtons, selectWinners, formatGiveawayWinnerMessage, createEndedGiveawayRows } from './giveawayService.js';
+import { openAutoClaimWindow } from './autoGiveawayClaims.js';
 import { logger } from '../utils/logger.js';
 import { Mutex } from '../utils/mutex.js';
 
@@ -163,6 +164,8 @@ async function endGiveaway(client, guildId, giveawaySnapshot) {
     giveaway.endedAt = new Date().toISOString();
     giveaway.winnerIds = selectWinners(giveaway.participants || [], giveaway.winnerCount);
 
+    openAutoClaimWindow(giveaway);
+
     // Persist the ended state before sending the result announcement.
     await saveGiveaway(client, guildId, giveaway);
 
@@ -171,7 +174,7 @@ async function endGiveaway(client, guildId, giveawaySnapshot) {
     if (message) await message.edit({
       content: 'GIVEAWAY ENDED',
       embeds: [createGiveawayEmbed(giveaway, 'ended', giveaway.winnerIds)],
-      components: [createGiveawayButtons(true)]
+      components: createEndedGiveawayRows(giveaway)
     }).catch(() => null);
     if (channel) await channel.send(formatGiveawayWinnerMessage(giveaway.winnerIds, giveaway.prize)).catch(() => null);
   });
