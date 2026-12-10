@@ -15,7 +15,7 @@ import {
     recordUserInteraction,
     createGiveawayEmbed,
     createGiveawayButtons,
-    createEndedGiveawayRows
+    createGiveawayWinnerAnnouncement
 } from '../services/giveawayService.js';
 import { openAutoClaimWindow } from '../services/autoGiveawayClaims.js';
 import { logEvent, EVENT_TYPES } from '../services/loggingService.js';
@@ -230,8 +230,13 @@ export const giveawayEndHandler = {
             await interaction.message.edit({
                 content: '🎉 **GIVEAWAY ENDED** 🎉',
                 embeds: [updatedEmbed],
-                components: createEndedGiveawayRows(giveaway)
+                components: [createGiveawayButtons(true)]
             });
+
+            if (giveaway.autoGiveawayId) {
+                await interaction.channel.send(createGiveawayWinnerAnnouncement(giveaway))
+                    .catch(error => logger.warn('Could not send automatic giveaway winner announcement:', error));
+            }
 
             try {
                 await logEvent({
@@ -355,8 +360,13 @@ export const giveawayRerollHandler = {
             await interaction.message.edit({
                 content: '🔄 **GIVEAWAY REROLLED** 🔄',
                 embeds: [updatedEmbed],
-                components: createEndedGiveawayRows(giveaway)
+                components: [createGiveawayButtons(true)]
             });
+
+            if (giveaway.autoGiveawayId) {
+                await interaction.channel.send(createGiveawayWinnerAnnouncement(giveaway))
+                    .catch(error => logger.warn('Could not send automatic giveaway winner announcement:', error));
+            }
 
             try {
                 await logEvent({

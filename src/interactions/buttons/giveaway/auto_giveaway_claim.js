@@ -5,12 +5,17 @@ import { autoClaimError } from '../../../services/autoGiveawayClaims.js';
 
 export default {
   name: 'auto_giveaway_claim',
-  async execute(interaction, client, [winnerId, round]) {
+  async execute(interaction, client, args) {
+    // New announcement buttons carry the original giveaway message ID.
+    // Keep already-posted legacy panel buttons valid until their claim expires.
+    const [messageId, winnerId, round] = args.length === 2
+      ? [interaction.message?.id, ...args]
+      : args;
     const deny = content => interaction.reply({ content, flags: MessageFlags.Ephemeral });
-    if (!interaction.inGuild() || !interaction.message) return deny('This claim must be opened from the giveaway.');
+    if (!interaction.inGuild() || !interaction.message || !messageId) return deny('This claim must be opened from the giveaway.');
     if (interaction.user.id !== winnerId) return deny('❌ Only the winner assigned to this button can claim this giveaway.');
     const giveaways = await getGuildGiveaways(client, interaction.guildId);
-    const giveaway = giveaways.find(g => String(g.messageId) === interaction.message.id);
+    const giveaway = giveaways.find(g => String(g.messageId) === messageId && String(g.channelId) === interaction.channelId);
     const error = autoClaimError(giveaway, interaction.user.id, winnerId, round);
     if (error) return deny(error);
 

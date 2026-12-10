@@ -41,18 +41,7 @@ export function createGiveawayEmbed(giveaway, status = 'active', winners = []) {
     { name: 'Entries', value: String((giveaway.participants || []).length), inline: true }
   ];
   if (!ended) fields.push({ name: 'Ends', value: '<t:' + Math.floor(new Date(giveaway.endsAt).getTime() / 1000) + ':R>', inline: false });
-  else {
-    const claimRound = autoClaimRound(giveaway);
-    const numbered = claimRound && ids.length
-      ? ids.map((id, index) => `${index + 1}. <@${id}>`).join('\n')
-      : winnerText;
-    fields.push({ name: 'Winner(s)', value: numbered, inline: false });
-    if (claimRound && ids.length) fields.push({
-      name: 'Claim your prize',
-      value: `Use your numbered green Claim button below before <t:${Math.floor(autoClaimDeadline(giveaway) / 1000)}:F> (<t:${Math.floor(autoClaimDeadline(giveaway) / 1000)}:R>). Only the corresponding winner may claim.`,
-      inline: false,
-    });
-  }
+  else fields.push({ name: 'Winner(s)', value: winnerText, inline: false });
   return createEmbed({
     title: ended ? (status === 'reroll' ? 'Giveaway Rerolled' : 'Giveaway Ended') : 'Giveaway',
     description: (giveaway.description || 'Click **Enter Giveaway** below to enter!') + '\n\nMake sure to check out <#1513947221815590932> ! **Daily Giveaways have a 24-hour claim time.**',
@@ -77,9 +66,9 @@ export function createGiveawayButtons(ended = false) {
   return row;
 }
 
-/** Preserve the existing admin controls and add up to 20 winner-specific buttons. */
-export function createEndedGiveawayRows(giveaway) {
-  const rows = [createGiveawayButtons(true)];
+/** Winner-specific buttons belong only to the separate result announcement. */
+export function createAutoClaimRows(giveaway) {
+  const rows = [];
   const round = autoClaimRound(giveaway);
   if (!round) return rows;
   const winners = (giveaway.winnerIds || []).slice(0, 20);
@@ -87,11 +76,27 @@ export function createEndedGiveawayRows(giveaway) {
     const row = new ActionRowBuilder();
     for (const [offset, id] of winners.slice(start, start + 5).entries()) {
       row.addComponents(new ButtonBuilder()
-        .setCustomId(`auto_giveaway_claim:${id}:${round}`)
+        .setCustomId(`auto_giveaway_claim:${giveaway.messageId}:${id}:${round}`)
         .setLabel(winners.length === 1 ? 'Claim Giveaway' : `Claim #${start + offset + 1}`)
         .setStyle(ButtonStyle.Success));
     }
     rows.push(row);
   }
   return rows;
+}
+
+export function createGiveawayWinnerAnnouncement(giveaway) {
+  const winners = giveaway.winnerIds || [];
+  const content = formatGiveawayWinnerMessage(winners, giveaway.prize);
+  const components = createAutoClaimRows(giveaway);
+  if (!components.length) return { content };
+  const deadline = Math.floor(autoClaimDeadline(giveaway) / 1000);
+  const instructions = winners.length === 1
+    ? 'Click the green Claim Giveaway button to claim your prize.'
+    : 'Click your green Claim button (numbered in the same order as the winners above).';
+  return {
+    content: `${content}\n${instructions} You have until <t:${deadline}:F> (<t:${deadline}:R>) to claim.`,
+    components,
+    allowedMentions: { users: winners },
+  };
 }

@@ -23,7 +23,7 @@ export default {
         if (error) return interaction.editReply(error);
 
         const answers = {
-          hosted_by: 'Auto Giveaway Bot',
+          hosted_by: 'Daily',
           win_amount: String(giveaway.prize || 'Mystery Prize'),
           win_ss: interaction.fields.getTextInputValue('win_ss').trim(),
           ign: interaction.fields.getTextInputValue('ign').trim(),

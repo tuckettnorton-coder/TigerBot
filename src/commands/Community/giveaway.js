@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { saveGiveaway, getGuildGiveaways } from '../../utils/giveaways.js';
-import { createGiveawayEmbed, createGiveawayButtons, selectWinners, formatGiveawayWinnerMessage, createEndedGiveawayRows } from '../../services/giveawayService.js';
+import { createGiveawayEmbed, createGiveawayButtons, selectWinners, createGiveawayWinnerAnnouncement } from '../../services/giveawayService.js';
 import { openAutoClaimWindow } from '../../services/autoGiveawayClaims.js';
 import { Mutex } from '../../utils/mutex.js';
 
@@ -25,9 +25,9 @@ async function finish(client, guildId, giveaway, reroll = false) {
   if (message) await message.edit({
     content: reroll ? 'GIVEAWAY REROLLED' : 'GIVEAWAY ENDED',
     embeds: [createGiveawayEmbed(giveaway, reroll ? 'reroll' : 'ended', winners)],
-    components: createEndedGiveawayRows(giveaway)
+    components: [createGiveawayButtons(true)]
   });
-  if (channel) await channel.send(formatGiveawayWinnerMessage(winners, giveaway.prize));
+  if (channel) await channel.send(createGiveawayWinnerAnnouncement(giveaway));
   return winners;
 }
 

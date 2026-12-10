@@ -1,5 +1,5 @@
 import { getGuildGiveaways, saveGiveaway, getAutoGiveaways, saveAutoGiveaway } from '../utils/giveaways.js';
-import { createGiveawayEmbed, createGiveawayButtons, selectWinners, formatGiveawayWinnerMessage, createEndedGiveawayRows } from './giveawayService.js';
+import { createGiveawayEmbed, createGiveawayButtons, selectWinners, createGiveawayWinnerAnnouncement } from './giveawayService.js';
 import { openAutoClaimWindow } from './autoGiveawayClaims.js';
 import { logger } from '../utils/logger.js';
 import { Mutex } from '../utils/mutex.js';
@@ -174,9 +174,9 @@ async function endGiveaway(client, guildId, giveawaySnapshot) {
     if (message) await message.edit({
       content: 'GIVEAWAY ENDED',
       embeds: [createGiveawayEmbed(giveaway, 'ended', giveaway.winnerIds)],
-      components: createEndedGiveawayRows(giveaway)
+      components: [createGiveawayButtons(true)]
     }).catch(() => null);
-    if (channel) await channel.send(formatGiveawayWinnerMessage(giveaway.winnerIds, giveaway.prize)).catch(() => null);
+    if (channel) await channel.send(createGiveawayWinnerAnnouncement(giveaway)).catch(error => logger.warn('Could not send giveaway winner announcement:', error));
   });
 }
 
