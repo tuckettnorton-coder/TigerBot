@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder, PermissionFlagsBits } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { withUpdatePostLock } from '../utils/updatePostLock.js';
 import { logger } from '../utils/logger.js';
 
@@ -155,7 +155,9 @@ export async function removeBoostPanel(client, channel) {
 }
 
 export async function refreshBoostPanel(message, client) {
-  if (!message.guild || !client.db || isOwnPanel(message, client)) return;
+  // Ephemeral interaction replies are not public channel messages. Never move
+  // the panel for a private dropdown, download, or command response.
+  if (!message.guild || !client.db || message.flags?.has(MessageFlags.Ephemeral) || isOwnPanel(message, client)) return;
   // Check before locking to avoid adding a lock for channels without a panel.
   const first = await getBoostPanel(client, message.guild.id, message.channelId);
   if (!first?.enabled) return;
@@ -163,6 +165,18 @@ export async function refreshBoostPanel(message, client) {
     const previous = await getBoostPanel(client, message.guild.id, message.channelId);
     if (!previous?.enabled) return;
     if (previous.messageId && BigInt(previous.messageId) >= BigInt(message.id)) return;
+    // Verify bot/webhook/interaction replies are actually visible in channel
+    // history, even if their gateway message object did not include the flag.
+    if (message.author?.bot || message.webhookId || message.interactionMetadata || message.interaction) {
+      let publicMessage;
+      try {
+        publicMessage = await message.channel.messages.fetch({ message: message.id, force: true, cache: false });
+      } catch (error) {
+        if (Number(error.code) !== 10008) logger.warn('Could not verify public booster sticky trigger:', error?.message || error);
+        return;
+      }
+      if (!publicMessage || publicMessage.flags?.has(MessageFlags.Ephemeral)) return;
+    }
     await replacePanel(client, message.channel, previous);
   });
 }
