@@ -218,6 +218,11 @@ export async function handleButton(i,client){const p=i.customId.split(':'),actio
   await i.deferReply({ephemeral:true});
   try{
     await submitApplication(client,a);
+    await i.user.send({embeds:[new EmbedBuilder()
+      .setColor(0x57F287)
+      .setTitle('✅ Application Submitted')
+      .setDescription('Your application has been successfully submitted and will be reviewed by high staff. Please wait patiently for a response.')
+      .setFooter({text:'Application ID: '+a.id})]}).catch(e=>console.warn('Could not DM application submission confirmation for '+a.id+': '+e.message));
     return i.editReply({content:'✅ Your application '+a.id+' has been submitted for review.'});
   }catch(e){
     return i.editReply({content:'❌ I could not submit your application: '+e.message});
