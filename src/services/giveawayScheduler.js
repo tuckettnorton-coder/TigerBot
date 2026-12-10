@@ -246,8 +246,8 @@ async function startAutoGiveaway(client, auto, scheduledAt) {
 
   if (!message) {
     message = await channel.send({
-      content: `<@&1509955642209603614>\n${marker}`,
-      allowedMentions: { roles: ['1509955642209603614'] },
+      content: `<@&1580430659581775882>\n${marker}`,
+      allowedMentions: { roles: ['1580430659581775882'] },
       embeds: [createGiveawayEmbed(giveaway)],
       components: [createGiveawayButtons(false)]
     });
