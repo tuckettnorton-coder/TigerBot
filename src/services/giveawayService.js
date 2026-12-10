@@ -1,6 +1,6 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { createEmbed } from '../utils/embeds.js';
-import { autoClaimDeadline, autoClaimRound } from './autoGiveawayClaims.js';
+import { autoClaimRound } from './autoGiveawayClaims.js';
 
 const rateLimits = new Map();
 
@@ -90,12 +90,8 @@ export function createGiveawayWinnerAnnouncement(giveaway) {
   const content = formatGiveawayWinnerMessage(winners, giveaway.prize);
   const components = createAutoClaimRows(giveaway);
   if (!components.length) return { content };
-  const deadline = Math.floor(autoClaimDeadline(giveaway) / 1000);
-  const instructions = winners.length === 1
-    ? 'Click the green Claim Giveaway button to claim your prize.'
-    : 'Click your green Claim button (numbered in the same order as the winners above).';
   return {
-    content: `${content}\n${instructions} You have until <t:${deadline}:F> (<t:${deadline}:R>) to claim.`,
+    content,
     components,
     allowedMentions: { users: winners },
   };
