@@ -33,27 +33,6 @@ function claimWelcomeEvent(key) {
   return true;
 }
 
-// Remove the retired service-channel recommendation from saved welcome text,
-// including inline, decorated and footer variants. Leave other welcome text intact.
-function stripWelcomeRecommendations(message) {
-    if (typeof message !== 'string') return message;
-    const heading = /(?:make\s+sure\s+to\s+check\s+out|be\s+sure\s+to\s+check\s+out)\b/i.exec(message);
-    if (heading) {
-        const before = message.slice(0, heading.index);
-        // Remove heading decoration without removing a preceding welcome sentence.
-        const lineStart = before.lastIndexOf('\n') + 1;
-        const prefix = before.slice(lineStart);
-        const decorationOnly = /^[\s\p{P}\p{S}\uFE0F\u200D]*$/u.test(prefix);
-        return (decorationOnly ? before.slice(0, lineStart) : before.replace(/[\s*_`~]+$/u, '')).trimEnd();
-    }
-    // Also handle a standalone channel-list line with the old channel ID,
-    // even when the recommendation heading was removed or changed.
-    return message.split(/\r?\n/).filter(line => {
-        const channels = line.match(/<#\d+>|#[^\s#]+/g) || [];
-        return !(line.includes('<#1547003075108147210>') && channels.length >= 2);
-    }).join('\n').trimEnd();
-}
-
 export default {
   name: Events.GuildMemberAdd,
   once: false,
@@ -77,10 +56,10 @@ export default {
             const welcomeEventKey = getWelcomeEventKey(member);
             if (permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages]) && claimWelcomeEvent(welcomeEventKey)) {
                 const formatData = { user, guild, member };
-                const welcomeMessage = stripWelcomeRecommendations(formatWelcomeMessage(
+                const welcomeMessage = formatWelcomeMessage(
                     welcomeConfig.welcomeMessage || welcomeConfig.welcomeEmbed?.description || botConfig.welcome?.defaultWelcomeMessage || 'Welcome {user} to {server}!',
                     formatData
-                ));
+                );
 
                 const messageContent = welcomeConfig.welcomePing ? user.toString() : null;
 
@@ -88,9 +67,9 @@ export default {
                     welcomeConfig.welcomeEmbed?.title || '🎉 Welcome!',
                     formatData
                 );
-                const embedFooter = stripWelcomeRecommendations(welcomeConfig.welcomeEmbed?.footer
+                const embedFooter = welcomeConfig.welcomeEmbed?.footer
                     ? formatWelcomeMessage(welcomeConfig.welcomeEmbed.footer, formatData)
-                    : `Welcome to ${guild.name}!`);
+                    : `Welcome to ${guild.name}!`;
 
                 const canEmbed = permissions.has(PermissionFlagsBits.EmbedLinks);
 
@@ -108,8 +87,8 @@ export default {
                             { name: 'User', value: `${user.tag} (${user.id})`, inline: true },
                             { name: 'Member Count', value: guild.memberCount.toString(), inline: true }
                         )
-                        .setTimestamp();
-                    if (embedFooter) embed.setFooter({ text: embedFooter });
+                        .setTimestamp()
+                        .setFooter({ text: embedFooter });
                     
                     if (welcomeConfig.welcomeImage) {
                         embed.setImage(welcomeConfig.welcomeImage);
