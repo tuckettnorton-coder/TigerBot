@@ -1005,6 +1005,12 @@ export async function getApplications(client, guildId, filters = {}) {
     }
 }
 
+function normalizeJtcNameTemplate(template) {
+    return typeof template === 'string'
+        ? template.replace(/\{(?:username|user_tag|displayName)\}/g, '{display_name}')
+        : "{display_name}'s Room";
+}
+
 export async function getJoinToCreateConfig(client, guildId) {
     if (!client.db) {
         logger.warn('Database not available for getJoinToCreateConfig');
@@ -1012,7 +1018,7 @@ export async function getJoinToCreateConfig(client, guildId) {
             enabled: false,
             triggerChannels: [],
             categoryId: null,
-            channelNameTemplate: "{username}'s Room",
+            channelNameTemplate: "{display_name}'s Room",
             userLimit: 0,
             bitrate: 64000,
             temporaryChannels: {}
@@ -1028,11 +1034,16 @@ export async function getJoinToCreateConfig(client, guildId) {
             enabled: unwrapped.enabled || false,
             triggerChannels: unwrapped.triggerChannels || [],
             categoryId: unwrapped.categoryId || null,
-            channelNameTemplate: unwrapped.channelNameTemplate || "{username}'s Room",
+            channelNameTemplate: unwrapped.channelNameTemplate || "{display_name}'s Room",
             userLimit: unwrapped.userLimit || 0,
             bitrate: unwrapped.bitrate || 64000,
             temporaryChannels: unwrapped.temporaryChannels || {},
-            ...unwrapped
+            ...unwrapped,
+            channelNameTemplate: normalizeJtcNameTemplate(unwrapped.channelNameTemplate || "{display_name}'s Room"),
+            channelOptions: Object.fromEntries(Object.entries(unwrapped.channelOptions || {}).map(([id, options]) => [
+                id,
+                options?.nameTemplate ? { ...options, nameTemplate: normalizeJtcNameTemplate(options.nameTemplate) } : options
+            ]))
         };
     } catch (error) {
         logger.error(`Error getting Join to Create config for guild ${guildId}:`, error);
@@ -1040,7 +1051,7 @@ export async function getJoinToCreateConfig(client, guildId) {
             enabled: false,
             triggerChannels: [],
             categoryId: null,
-            channelNameTemplate: "{username}'s Room",
+            channelNameTemplate: "{display_name}'s Room",
             userLimit: 0,
             bitrate: 64000,
             temporaryChannels: {}
@@ -1171,23 +1182,17 @@ export async function getTemporaryChannelInfo(client, guildId, channelId) {
 }
 
 export function formatChannelName(template, variables) {
-    let formatted = template;
-    
     const replacements = {
-        '{username}': variables.username || 'User',
-        '{user_tag}': variables.userTag || 'User#0000',
-        '{display_name}': variables.displayName || 'User',
+        '{display_name}': variables.displayName || variables.username || 'User',
         '{guild_name}': variables.guildName || 'Server',
-        '{channel_name}': variables.channelName || 'Voice Channel'
+        '{guildName}': variables.guildName || 'Server',
+        '{channel_name}': variables.channelName || 'Voice Channel',
+        '{channelName}': variables.channelName || 'Voice Channel'
     };
-    
-    for (const [placeholder, value] of Object.entries(replacements)) {
-        formatted = formatted.replace(new RegExp(placeholder.replace(/[{}]/g, '\\$&'), 'g'), value);
-    }
-    
-    formatted = formatted.replace(/[^\w\s-]/g, '').trim();
-formatted = formatted.substring(0, 100);
-    
+    const formatted = normalizeJtcNameTemplate(template)
+        .replace(/\{(?:display_name|guild_name|guildName|channel_name|channelName)\}/g, key => replacements[key])
+        .replace(/[\x00-\x1F\x7F]/g, '')
+        .trim().slice(0, 100).replace(/[\uD800-\uDBFF]$/, '');
     return formatted || 'Voice Channel';
 }
 

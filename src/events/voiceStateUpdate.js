@@ -148,7 +148,7 @@ if (now - lastCreation < VOICE_CREATE_COOLDOWN_MS) {
                 }
 
                 const channelOptions = config.channelOptions?.[triggerChannel.id] || {};
-                const nameTemplate = channelOptions.nameTemplate || config.channelNameTemplate || "{username}'s Room";
+                const nameTemplate = channelOptions.nameTemplate || config.channelNameTemplate || "{display_name}'s Room";
                 
                 let userLimit = channelOptions.userLimit ?? config.userLimit ?? 0;
                 const bitrate = clampVoiceBitrate(channelOptions.bitrate ?? config.bitrate ?? DEFAULT_VOICE_BITRATE);
@@ -165,12 +165,11 @@ if (now - lastCreation < VOICE_CREATE_COOLDOWN_MS) {
                 let finalName;
 
                 if (
-                    nameTemplate.includes('{username}') ||
-                    nameTemplate.includes('{displayName}')
+                    /\{(?:display_name|displayName|username|user_tag)\}/.test(nameTemplate)
                 ) {
                     finalName = formatChannelName(nameTemplate, {
-                        username: member.user.username,
-                        userTag: member.user.tag,
+                        username: member.displayName,
+                        userTag: member.displayName,
                         displayName: member.displayName,
                         guildName: guild.name,
                         channelName: triggerChannel.name

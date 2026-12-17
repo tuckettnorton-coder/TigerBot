@@ -1,5 +1,5 @@
 import {
-    ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder,
+    ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder,
     UserSelectMenuBuilder, ComponentType, MessageFlags, PermissionFlagsBits
 } from 'discord.js';
 import { getTemporaryChannelInfo } from '../../utils/database.js';
@@ -22,34 +22,30 @@ export function buildVoiceControls(channel, ownerId) {
     const everyone = channel.permissionOverwrites.cache.get(channel.guild.id);
     const locked = everyone?.deny.has(PermissionFlagsBits.Connect) ?? false;
     const hidden = everyone?.deny.has(PermissionFlagsBits.ViewChannel) ?? false;
-    const embed = new EmbedBuilder()
-        .setColor(0x2b2d31)
-        .setTitle('Voice Chat Controls')
-        .setDescription('Use the buttons below to control your voice channel. Only the original creator can use them.')
-        .addFields(
-            {
-                name: 'Button Usage',
-                value: actions.map(([, emoji, label, explanation]) =>
-                    emoji + ' — **' + label + '** ' + explanation
-                ).join('\n')
-            },
-            {
-                name: 'Channel Status',
-                value: 'Owner: <@' + ownerId + '> · ' + (locked ? '🔒 Locked' : '🔓 Open') +
-                    ' · ' + (hidden ? '👻 Hidden' : '👁️ Visible') +
-                    ' · Limit: ' + (channel.userLimit || 'Unlimited')
-            }
-        );
-    const buttons = actions.map(([action, emoji, label]) =>
+    const guide = actions.map(([, emoji, label, explanation]) =>
+        emoji + ' — **' + label + '** ' + explanation
+    ).join('\n');
+    const buttons = actions.map(([action, emoji]) =>
         new ButtonBuilder().setCustomId(PREFIX + ':' + channel.id + ':' + action)
             .setEmoji(emoji).setStyle(ButtonStyle.Secondary)
     );
-    return {
-        embeds: [embed],
-        components: [
+    const status = '-# Owner: <@' + ownerId + '> · ' + (locked ? '🔒 Locked' : '🔓 Open') +
+        ' · ' + (hidden ? '👻 Hidden' : '👁️ Visible') +
+        ' · Limit: ' + (channel.userLimit || 'Unlimited');
+    const panel = new ContainerBuilder()
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(
+            '## Voice Chat Controls\n\nUse the buttons below to control your voice channel. Only the original creator can use them.'
+        ))
+        .addSeparatorComponents(new SeparatorBuilder())
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent('**Button Usage**\n' + guide))
+        .addActionRowComponents(
             new ActionRowBuilder().addComponents(buttons.slice(0, 5)),
             new ActionRowBuilder().addComponents(buttons.slice(5))
-        ],
+        )
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(status));
+    return {
+        flags: MessageFlags.IsComponentsV2,
+        components: [panel],
         allowedMentions: { parse: [] }
     };
 }
@@ -155,7 +151,13 @@ export default {
             }
             updated = await channel.guild.channels.fetch(channel.id, { force: true }) || updated;
             try {
-                await interaction.message.edit(buildVoiceControls(updated, interaction.user.id));
+                const panel = buildVoiceControls(updated, interaction.user.id);
+                if (!interaction.message.flags.has(MessageFlags.IsComponentsV2)) {
+                    // Clear the previous embed when upgrading an existing panel.
+                    panel.embeds = [];
+                    panel.content = null;
+                }
+                await interaction.message.edit(panel);
             } catch (error) {
                 logger.warn('JTC voice control changed but panel refresh failed:', error);
                 return await interaction.editReply('⚠️ Setting changed, but the control panel could not be refreshed.');

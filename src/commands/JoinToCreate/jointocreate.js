@@ -35,16 +35,16 @@ export default {
                         .setName("channel_name")
                         .setDescription("Select a template for naming temporary voice channels.")
                         .addChoices(
-                            { name: "{username}'s Room (Default)", value: "{username}'s Room" },
-                            { name: "{username}'s Channel", value: "{username}'s Channel" },
-                            { name: "{username}'s Lounge", value: "{username}'s Lounge" },
-                            { name: "{username}'s Space", value: "{username}'s Space" },
-                            { name: "{displayName}'s Room", value: "{displayName}'s Room" },
-                            { name: "{username}'s VC", value: "{username}'s VC" },
-                            { name: "{username}'s Music Room", value: "{username}'s Music Room" },
-                            { name: "{username}'s Gaming Room", value: "{username}'s Gaming Room" },
-                            { name: "{username}'s Chat Room", value: "{username}'s Chat Room" },
-                            { name: "{username}'s Private Room", value: "{username}'s Private Room" }
+                            { name: "{display_name}'s Room (Default)", value: "{display_name}'s Room" },
+                            { name: "{display_name}'s Channel", value: "{display_name}'s Channel" },
+                            { name: "{display_name}'s Lounge", value: "{display_name}'s Lounge" },
+                            { name: "{display_name}'s Space", value: "{display_name}'s Space" },
+                            { name: "{display_name} (Display Name Only)", value: "{display_name}" },
+                            { name: "{display_name}'s VC", value: "{display_name}'s VC" },
+                            { name: "{display_name}'s Music Room", value: "{display_name}'s Music Room" },
+                            { name: "{display_name}'s Gaming Room", value: "{display_name}'s Gaming Room" },
+                            { name: "{display_name}'s Chat Room", value: "{display_name}'s Chat Room" },
+                            { name: "{display_name}'s Private Room", value: "{display_name}'s Private Room" }
                         )
                 )
                 .addIntegerOption((option) =>
@@ -119,7 +119,7 @@ export default {
 async function handleSetupSubcommand(interaction, client) {
     try {
         const category = interaction.options.getChannel('category');
-        const nameTemplate = interaction.options.getString('channel_name') || "{username}'s Room";
+        const nameTemplate = interaction.options.getString('channel_name') || "{display_name}'s Room";
         const userLimit = interaction.options.getInteger('user_limit') || 0;
         const bitrate = interaction.options.getInteger('bitrate') || 64;
         const guildId = interaction.guild.id;
@@ -239,7 +239,7 @@ async function handleConfigSubcommand(interaction, client) {
             .addFields(
                 {
                     name: 'Channel Name Template',
-                    value: `\`${channelConfig.nameTemplate || currentConfig.channelNameTemplate || "{username}'s Room"}\``,
+                    value: `\`${channelConfig.nameTemplate || currentConfig.channelNameTemplate || "{display_name}'s Room"}\``,
                     inline: false
                 },
                 {
@@ -367,21 +367,21 @@ async function handleConfigSubcommand(interaction, client) {
 async function handleNameTemplateModal(interaction, triggerChannel, currentConfig, client) {
     try {
         const TEMPLATE_OPTIONS = [
-            { label: "{username}'s Room (Default)", value: "{username}'s Room" },
-            { label: "{username}'s Channel",        value: "{username}'s Channel" },
-            { label: "{username}'s Lounge",         value: "{username}'s Lounge" },
-            { label: "{username}'s Space",          value: "{username}'s Space" },
-            { label: "{displayName}'s Room",        value: "{displayName}'s Room" },
-            { label: "{username}'s VC",             value: "{username}'s VC" },
-            { label: "{username}'s Music Room",  value: "{username}'s Music Room" },
-            { label: "{username}'s Gaming Room", value: "{username}'s Gaming Room" },
-            { label: "{username}'s Chat Room",   value: "{username}'s Chat Room" },
-            { label: "{username}'s Private Room",   value: "{username}'s Private Room" },
+            { label: "{display_name}'s Room (Default)", value: "{display_name}'s Room" },
+            { label: "{display_name}'s Channel",        value: "{display_name}'s Channel" },
+            { label: "{display_name}'s Lounge",         value: "{display_name}'s Lounge" },
+            { label: "{display_name}'s Space",          value: "{display_name}'s Space" },
+            { label: "{display_name} (Display Name Only)", value: "{display_name}" },
+            { label: "{display_name}'s VC",             value: "{display_name}'s VC" },
+            { label: "{display_name}'s Music Room",  value: "{display_name}'s Music Room" },
+            { label: "{display_name}'s Gaming Room", value: "{display_name}'s Gaming Room" },
+            { label: "{display_name}'s Chat Room",   value: "{display_name}'s Chat Room" },
+            { label: "{display_name}'s Private Room",   value: "{display_name}'s Private Room" },
         ];
 
         const currentTemplate = currentConfig.channelConfig?.nameTemplate
             || currentConfig.channelNameTemplate
-            || "{username}'s Room";
+            || "{display_name}'s Room";
 
         const templateSelect = new StringSelectMenuBuilder()
             .setCustomId('template')

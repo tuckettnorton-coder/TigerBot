@@ -175,7 +175,7 @@ async function handleNameTemplateChange(interaction, triggerChannel, currentConf
         .addFields(
             {
                 name: 'Available Variables',
-                value: '• `{username}` - User\'s username\n• `{display_name}` - User\'s display name\n• `{user_tag}` - User\'s tag (User#1234)\n• `{guild_name}` - Server name',
+                value: '• `{display_name}` - User\'s server display name\n• `{guild_name}` - Server name',
                 inline: false
             },
             {
@@ -197,7 +197,7 @@ time: 600_000,
 
     collector.on('collect', async (message) => {
         try {
-            const newTemplate = message.content.trim();
+            const newTemplate = message.content.trim().replace(/\{(?:username|user_tag|displayName)\}/g, '{display_name}');
             
             if (!newTemplate || newTemplate.length > 100) {
                 await replyUserError(interaction, {
