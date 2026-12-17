@@ -9,6 +9,7 @@ import {
 import { sanitizeInput } from '../utils/validation.js';
 import { logger } from '../utils/logger.js';
 import { handleMusicVoiceState } from '../services/music/musicVoiceState.js';
+import { buildVoiceControls } from '../interactions/buttons/jtcVoiceControls.js';
 
 const channelCreationCooldown = new Map();
 const VOICE_CREATE_COOLDOWN_MS = 2000;
@@ -108,11 +109,6 @@ if (now - lastCreation < VOICE_CREATE_COOLDOWN_MS) {
 
             if (channel.members.size === 0) {
                 await deleteTemporaryChannel(client, channel, state.guild.id);
-            } else if (tempChannelInfo.ownerId === member.id) {
-                const nextMember = channel.members.first();
-                if (nextMember) {
-                    await transferChannelOwnership(client, channel, state.guild.id, nextMember.id);
-                }
             }
         }
 
@@ -123,11 +119,6 @@ if (now - lastCreation < VOICE_CREATE_COOLDOWN_MS) {
                 if (tempChannelInfo) {
                     if (oldState.channel.members.size === 0) {
                         await deleteTemporaryChannel(client, oldState.channel, oldState.guild.id);
-                    } else if (tempChannelInfo.ownerId === oldState.member.id) {
-                        const nextMember = oldState.channel.members.first();
-                        if (nextMember) {
-                            await transferChannelOwnership(client, oldState.channel, oldState.guild.id, nextMember.id);
-                        }
                     }
                 }
             }
@@ -205,11 +196,15 @@ userLimit: userLimit === 0 ? undefined : userLimit,
                     permissionOverwrites: [
                         {
                             id: member.id,
-                            allow: ['Connect', 'Speak', 'PrioritySpeaker', 'MoveMembers']
+                            allow: ['ViewChannel', 'Connect', 'Speak', 'PrioritySpeaker', 'MoveMembers']
                         },
                         {
                             id: guild.id,
                             allow: ['Connect', 'Speak']
+                        },
+                        {
+                            id: me.id,
+                            allow: ['ViewChannel', 'Connect', 'SendMessages', 'ReadMessageHistory', 'EmbedLinks']
                         }
                     ]
                 });
@@ -220,6 +215,12 @@ userLimit: userLimit === 0 ? undefined : userLimit,
                     await member.voice.setChannel(tempChannel);
                 } else {
                     logger.debug(`Skipped moving ${member.id} to temporary channel ${tempChannel.id} because voice state changed`);
+                }
+
+                try {
+                    await tempChannel.send(buildVoiceControls(tempChannel, member.id));
+                } catch (panelError) {
+                    logger.warn(`Could not post voice controls in ${tempChannel.id}:`, panelError);
                 }
 
                 logger.info(`Created temporary voice channel ${tempChannel.name} (${tempChannel.id}) for user ${member.user.tag} in guild ${guild.name} with user limit ${userLimit}`);
@@ -249,39 +250,6 @@ userLimit: userLimit === 0 ? undefined : userLimit,
 
             } catch (error) {
                 logger.error(`Failed to delete temporary channel ${channel.id}:`, error);
-            }
-        }
-
-        async function transferChannelOwnership(client, channel, guildId, newOwnerId) {
-            try {
-                const config = await getJoinToCreateConfig(client, guildId);
-                const tempChannelInfo = config.temporaryChannels[channel.id];
-                
-                if (!tempChannelInfo) return;
-
-                config.temporaryChannels[channel.id].ownerId = newOwnerId;
-                await client.db.set(`guild:${guildId}:jointocreate`, config);
-
-                const newOwner = await channel.guild.members.fetch(newOwnerId);
-                if (newOwner) {
-                    const channelOptions = config.channelOptions?.[tempChannelInfo.triggerChannelId] || {};
-                    const nameTemplate = channelOptions.nameTemplate || config.channelNameTemplate;
-                    
-                    const newChannelName = sanitizeVoiceChannelName(formatChannelName(nameTemplate, {
-                        username: newOwner.user.username,
-                        userTag: newOwner.user.tag,
-                        displayName: newOwner.displayName,
-                        guildName: channel.guild.name,
-                        channelName: channel.guild.channels.cache.get(tempChannelInfo.triggerChannelId)?.name || 'Voice Channel'
-                    }));
-
-                    await channel.setName(newChannelName);
-                }
-
-                logger.info(`Transferred ownership of temporary channel ${channel.id} to user ${newOwnerId}`);
-
-            } catch (error) {
-                logger.error(`Failed to transfer ownership of channel ${channel.id}:`, error);
             }
         }
 
