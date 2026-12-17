@@ -25,16 +25,21 @@ export function buildVoiceControls(channel, ownerId) {
     const embed = new EmbedBuilder()
         .setColor(0x2b2d31)
         .setTitle('Voice Chat Controls')
-        .setDescription([
-            'Use the buttons below to control your voice channel. Only the original creator can use them.',
-            '',
-            '**Button Usage**',
-            ...actions.map(([, emoji, label, explanation]) => emoji + ' — **' + label + '** ' + explanation),
-            '',
-            'Owner: <@' + ownerId + '> · ' + (locked ? '🔒 Locked' : '🔓 Open') +
-                ' · ' + (hidden ? '👻 Hidden' : '👁️ Visible') +
-                ' · Limit: ' + (channel.userLimit || 'Unlimited')
-        ].join('\n'));
+        .setDescription('Use the buttons below to control your voice channel. Only the original creator can use them.')
+        .addFields(
+            {
+                name: 'Button Usage',
+                value: actions.map(([, emoji, label, explanation]) =>
+                    emoji + ' — **' + label + '** ' + explanation
+                ).join('\n')
+            },
+            {
+                name: 'Channel Status',
+                value: 'Owner: <@' + ownerId + '> · ' + (locked ? '🔒 Locked' : '🔓 Open') +
+                    ' · ' + (hidden ? '👻 Hidden' : '👁️ Visible') +
+                    ' · Limit: ' + (channel.userLimit || 'Unlimited')
+            }
+        );
     const buttons = actions.map(([action, emoji, label]) =>
         new ButtonBuilder().setCustomId(PREFIX + ':' + channel.id + ':' + action)
             .setEmoji(emoji).setStyle(ButtonStyle.Secondary)
