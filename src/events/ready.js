@@ -6,6 +6,7 @@ import { initRiffyAfterReady } from "../services/music/riffySetup.js";
 import { moderationAuditLogger } from "./guildAuditLogEntryCreate.js";
 import { ticketLifecycleLogger } from "../services/tickets/ticketLifecycleLogger.js";
 import { warningAuditLogger } from "../services/moderation/warningAuditLogger.js";
+import { sponsorService } from "../services/sponsorService.js";
 
 export default {
   name: Events.ClientReady,
@@ -16,6 +17,7 @@ export default {
       moderationAuditLogger.start(client);
       ticketLifecycleLogger.start(client);
       warningAuditLogger.start(client);
+      sponsorService.start(client);
       client.user.setPresence(config.bot.presence);
 
       startupLog(`Ready! Logged in as ${client.user.tag}`);

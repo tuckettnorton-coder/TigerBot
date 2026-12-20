@@ -98,6 +98,11 @@ class DatabaseWrapper {
         return this.db.get(key, defaultValue);
     }
 
+    async getDurable(key, defaultValue = null) {
+        if (typeof this.db.getDurable === 'function') return this.db.getDurable(key, defaultValue);
+        return this.db.get(key, defaultValue);
+    }
+
     async delete(key) {
         if (this.useFallback) {
             logger.debug(`[LOCAL FALLBACK] Deleting from file-backed storage: ${key}`);

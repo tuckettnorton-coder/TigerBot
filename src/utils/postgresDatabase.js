@@ -369,6 +369,17 @@ class PostgreSQLDatabase {
         return defaultValue;
     }
 
+    // Unlike the legacy forgiving get(), this rejects transient read errors.
+    // A financial-style game ledger must never treat a failed read as a new
+    // empty balance and overwrite existing records.
+    async getDurable(key, defaultValue = null) {
+        if (!this.isAvailable()) throw new Error('PostgreSQL unavailable for durable read');
+        const canonicalKey = canonicalizeKey(key);
+        const parsedKey = parseKey(canonicalKey);
+        if (!isTempBackedType(parsedKey.type)) throw new Error('Durable read requires a key-value storage key');
+        return this._getWithLegacyFallback(parsedKey.fullKey, key, defaultValue);
+    }
+
     async get(key, defaultValue = null) {
         try {
             if (!this.isAvailable()) {
