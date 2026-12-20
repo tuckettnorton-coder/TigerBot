@@ -71,13 +71,19 @@ export default {
 
         ModerationService.assertModerationHierarchy(interaction.member, member, 'warn');
 
+        const timestamp = Date.now();
         const { id, totalCount } = await WarningService.addWarning({
             guildId,
             userId: target.id,
             moderatorId: moderator.id,
             reason,
-            timestamp: Date.now()
+            timestamp
         });
+
+        const notice = await sendPunishmentNotice(target, {
+            guild: interaction.guild, action: 'warn', reason, totalCount,
+        });
+        const dmStatus = notice ? 'Delivered' : 'Could not deliver';
 
         await logModerationAction({
             client,
@@ -92,20 +98,18 @@ export default {
                     moderatorId: moderator.id,
                     totalWarns: totalCount,
                     warningNumber: totalCount,
-                    warningId: id
+                    warningId: id,
+                    timestamp,
+                    dmStatus
                 }
             }
-        });
-
-        const notice = await sendPunishmentNotice(target, {
-            guild: interaction.guild, action: 'warn', reason, totalCount,
         });
 
         await InteractionHelper.safeEditReply(interaction, {
             embeds: [
                 successEmbed(
                     `⚠️ **Warned** ${target.tag}`,
-                    `**Reason:** ${reason}\n**Total Warns:** ${totalCount}\n**DM notification:** ${notice ? 'Delivered' : 'Could not deliver'}`,
+                    `**Reason:** ${reason}\n**Total Warns:** ${totalCount}\n**DM notification:** ${dmStatus}`,
                 ),
             ],
         });

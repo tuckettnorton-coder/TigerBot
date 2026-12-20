@@ -5,6 +5,7 @@ import { reconcileTicketPanels, reconcileVerificationPanels } from "../services/
 import { initRiffyAfterReady } from "../services/music/riffySetup.js";
 import { moderationAuditLogger } from "./guildAuditLogEntryCreate.js";
 import { ticketLifecycleLogger } from "../services/tickets/ticketLifecycleLogger.js";
+import { warningAuditLogger } from "../services/moderation/warningAuditLogger.js";
 
 export default {
   name: Events.ClientReady,
@@ -14,6 +15,7 @@ export default {
     try {
       moderationAuditLogger.start(client);
       ticketLifecycleLogger.start(client);
+      warningAuditLogger.start(client);
       client.user.setPresence(config.bot.presence);
 
       startupLog(`Ready! Logged in as ${client.user.tag}`);

@@ -4,6 +4,7 @@ import { logEvent as logAuditEvent, EVENT_TYPES } from '../services/loggingServi
 import { formatLogLine } from './logging/logEmbeds.js';
 import { logger } from './logger.js';
 import { getFromDb, setInDb } from './database.js';
+import { warningAuditLogger, WARNING_LOG_CHANNEL_ID } from '../services/moderation/warningAuditLogger.js';
 
 const ACTION_TO_EVENT_TYPE = {
   'Member Banned': EVENT_TYPES.MODERATION_BAN,
@@ -190,6 +191,14 @@ export async function logModerationAction({ client, guild, event }) {
     }
   });
   
+  // Actual warnings in the designated server use the dedicated, durable panel.
+  // Keep the case record above and avoid a duplicate generic log in that channel.
+  if (event.action === 'User Warned' && warningAuditLogger.isTargetGuild(guild)) {
+    const queued = await warningAuditLogger.record(guild, event, caseId);
+    if (queued) return caseId;
+    // If queue storage fails, make a best-effort direct delivery instead.
+    event = { ...event, channelId: WARNING_LOG_CHANNEL_ID };
+  }
   await logEvent({
     client,
     guild,

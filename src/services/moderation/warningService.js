@@ -38,13 +38,15 @@ class WarningService {
     };
 
     warnings.push(warning);
-    await setInDb(key, warnings);
+    if (!await setInDb(key, warnings)) {
+      throw createError('Warning could not be saved', ErrorTypes.DATABASE, 'Could not save the warning. Please try again.', { guildId, userId, operation: 'addWarning' });
+    }
 
     logger.info(`Warning added: ${userId} in ${guildId} by ${moderatorId}`);
 
     return {
       id: warning.id,
-      totalCount: warnings.length
+      totalCount: warnings.filter(item => item && item.status !== 'deleted').length
     };
   }
 
