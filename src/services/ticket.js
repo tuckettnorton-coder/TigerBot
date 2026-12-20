@@ -14,6 +14,7 @@ import { getTicketData, saveTicketData, deleteTicketData, getOpenTicketCountForU
 import { logger } from '../utils/logger.js';
 import { createEmbed, errorEmbed } from '../utils/embeds.js';
 import { logTicketEvent } from '../utils/ticket/ticketLogging.js';
+import { ticketLifecycleLogger, TICKET_LIFECYCLE_REASON_PREFIX } from './tickets/ticketLifecycleLogger.js';
 import { createError, ErrorTypes } from '../utils/errorHandler.js';
 import { ensureTypedServiceError, wrapServiceBoundary } from '../utils/serviceErrorBoundary.js';
 import { PRIORITY_MAP } from '../utils/helpers.js';
@@ -116,6 +117,7 @@ export async function createTicket(guild, member, categoryId, reason = 'No reaso
     });
     const ticketData = { id: channel.id, userId: member.id, guildId: guild.id, createdAt: new Date().toISOString(), status: 'open', claimedBy: null, priority: priority || 'none', reason };
     await saveTicketData(guild.id, channel.id, ticketData);
+    await ticketLifecycleLogger.created(channel, { ownerId: member.id, service: category?.name || 'General Ticket', section: category?.name || 'Default', code: ticketNumber });
     const priorityInfo = PRIORITY_MAP[priority] || PRIORITY_MAP.none;
     const embed = createEmbed({
       title: `Ticket #${ticketNumber}`,
@@ -155,11 +157,13 @@ export async function closeTicket(channel, closer, reason = 'No reason provided'
     const dmOnClose = config.dmOnClose !== false;
     const closedCategoryId = config.ticketClosedCategoryId || null;
     let movedToClosedCategory = false;
+    const lifecycle = await ticketLifecycleLogger.capture(channel, { ownerId: ticketData.userId });
     ticketData.status = 'closed';
     ticketData.closedBy = closer.id;
     ticketData.closedAt = new Date().toISOString();
     ticketData.closeReason = reason;
     await saveTicketData(channel.guild.id, channel.id, ticketData);
+    await ticketLifecycleLogger.closed(channel, lifecycle, closer.id, reason);
     if (closedCategoryId && channel.parentId !== closedCategoryId) {
       const closedCategory = channel.guild.channels.cache.get(closedCategoryId) || await channel.guild.channels.fetch(closedCategoryId).catch(() => null);
       if (closedCategory?.type === ChannelType.GuildCategory) {
@@ -288,6 +292,7 @@ export async function reopenTicket(channel, reopener) {
     ticketData.closedAt = null;
     ticketData.closeReason = null;
     await saveTicketData(channel.guild.id, channel.id, ticketData);
+    await ticketLifecycleLogger.reopened(channel);
     if (openCategoryId && channel.parentId !== openCategoryId) {
       const openCategory = channel.guild.channels.cache.get(openCategoryId) || await channel.guild.channels.fetch(openCategoryId).catch(() => null);
       if (openCategory?.type === ChannelType.GuildCategory) {
@@ -380,7 +385,11 @@ export async function deleteTicket(channel, deleter) {
             }
           } catch (sendError) { logger.error('Failed to send transcript to channel:', { channelId: channel.id, ticketNumber: ticketData.id, error: sendError.message }); }
         }
-        try { await channel.delete('Ticket deleted permanently'); logger.info('✅ Channel deleted', { channelId: channel.id, channelName: channel.name, ticketNumber: ticketData.id }); }
+        try {
+          const lifecycle = await ticketLifecycleLogger.capture(channel, { ownerId: ticketData.userId });
+          await channel.delete(`${TICKET_LIFECYCLE_REASON_PREFIX} Ticket deleted permanently`);
+          await ticketLifecycleLogger.closed(channel, lifecycle, deleter.id, 'Ticket permanently deleted');
+          logger.info('✅ Channel deleted', { channelId: channel.id, channelName: channel.name, ticketNumber: ticketData.id }); }
         catch (deleteError) { logger.error('❌ Failed to delete ticket channel:', { channelId: channel.id, channelName: channel.name, ticketNumber: ticketData.id, errorMessage: deleteError.message, errorCode: deleteError.code, errorName: deleteError.name }); }
       } catch (error) { logger.error('❌ Unexpected error during ticket deletion:', { channelId: channel.id, channelName: channel?.name, ticketNumber: ticketData?.id, errorMessage: error.message, errorName: error.name, errorStack: error.stack }); }
     }, TICKET_DELETE_DELAY_MS);
@@ -434,7 +443,11 @@ export async function updateTicketPriority(channel, priority, updater) {
     const escapedPriorityEmojis = priorityEmojis.map((emoji) => emoji.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
     const cleanName = escapedPriorityEmojis.length > 0 ? currentName.replace(new RegExp(`(?:${escapedPriorityEmojis.join('|')})`, 'g'), '').trim() : currentName.trim();
     const newName = priority === 'none' ? cleanName : `${priorityInfo.emoji} ${cleanName}`;
-    if (newName && newName !== currentName) try { await channel.setName(newName); } catch (nameError) { logger.warn(`Could not update channel name for priority: ${nameError.message}`); }
+    if (newName && newName !== currentName) try {
+      const lifecycle = await ticketLifecycleLogger.capture(channel, { ownerId: ticketData.userId });
+      const renamed = await channel.setName(newName, `${TICKET_LIFECYCLE_REASON_PREFIX} Ticket priority updated`);
+      await ticketLifecycleLogger.renamed(channel, lifecycle, updater.id, currentName, renamed.name, 'Ticket priority updated');
+    } catch (nameError) { logger.warn(`Could not update channel name for priority: ${nameError.message}`); }
     const messages = await channel.messages.fetch();
     const ticketMessage = messages.find(m => m.embeds.length > 0 && m.embeds[0].title?.startsWith('Ticket #'));
     if (ticketMessage) {

@@ -1,6 +1,7 @@
 // ticketLogging.js
 
 import { ChannelType } from 'discord.js';
+import { TICKET_LIFECYCLE_LOG_CHANNEL_ID } from '../../services/tickets/ticketLifecycleLogger.js';
 import { getGuildConfig } from '../../services/config/guildConfig.js';
 import { logger } from '../logger.js';
 import {
@@ -23,6 +24,9 @@ export async function logTicketEvent({ client, guildId, event }) {
     if (!logChannelId) {
       return;
     }
+
+    // Dedicated lifecycle hooks already send these events to this channel.
+    if (logChannelId === TICKET_LIFECYCLE_LOG_CHANNEL_ID && ['open', 'close'].includes(event.type)) return;
 
     const channel = guild.channels.cache.get(logChannelId) || await guild.channels.fetch(logChannelId).catch(() => null);
     if (!channel) {

@@ -1,5 +1,6 @@
 import { PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
 import { getTicketFromChannel } from '../../services/ticketService.js';
+import { ticketLifecycleLogger, TICKET_LIFECYCLE_REASON_PREFIX } from '../../services/tickets/ticketLifecycleLogger.js';
 
 export default {
   data: new SlashCommandBuilder()
@@ -46,7 +47,10 @@ export default {
       const cleanName = `${cleanBaseName.slice(0, maxBaseLength)}${suffix}`;
 
       await interaction.deferReply({ ephemeral: true });
-      await interaction.channel.setName(cleanName, `Ticket renamed by ${interaction.user.tag}`);
+      const oldName = interaction.channel.name;
+      const lifecycle = await ticketLifecycleLogger.capture(interaction.channel);
+      const renamed = await interaction.channel.setName(cleanName, `${TICKET_LIFECYCLE_REASON_PREFIX} Ticket renamed by ${interaction.user.tag}`);
+      await ticketLifecycleLogger.renamed(interaction.channel, lifecycle, interaction.user.id, oldName, renamed.name, 'TigerBot /rename');
       await interaction.editReply(`✅ Ticket renamed to **#${cleanName}**. The ticket code **${code || 'was preserved from the channel'}** was kept automatically.`);
     } catch (error) {
       if (interaction.deferred || interaction.replied) {

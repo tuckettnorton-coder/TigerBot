@@ -8,6 +8,7 @@ import {
   OverwriteType,
 } from 'discord.js';
 import { TICKET_TYPES } from '../config/ticketTypes.js';
+import { ticketLifecycleLogger, TICKET_LIFECYCLE_REASON_PREFIX } from './tickets/ticketLifecycleLogger.js';
 import { storeTranscript, bindTranscriptMessage, bindTicketOwner, getTicketOwner, saveCloseRequest, getCloseRequest, clearCloseRequest, listCloseRequests } from './transcriptStore.js';
 
 const LOG_CHANNEL_NAME = '📝│logs';
@@ -55,10 +56,13 @@ export function getTicketFromChannel(channel) {
   // Building and Digging tickets share the same Discord category, so the
   // category alone cannot identify the ticket type. Use the channel prefix
   // first, then fall back to the category for older/other ticket channels.
+  const explicitType = String(channel.topic || '').match(/\| Ticket service:\s*([a-z_]+)/)?.[1];
+  const originalName = String(channel.topic || '').match(/This is the start of the #(.+?) private channel\./)?.[1] || channel.name;
   const typeFromChannelName =
-    channel.name.startsWith('building-') ? 'building_services' :
-    channel.name.startsWith('digging-') ? 'digging_services' :
-    (channel.name.startsWith('regear-') || channel.name.startsWith('shulker-')) ? 'shulker_service' :
+    TICKET_TYPES[explicitType] ? explicitType :
+    originalName.startsWith('building-') ? 'building_services' :
+    originalName.startsWith('digging-') ? 'digging_services' :
+    (originalName.startsWith('regear-') || originalName.startsWith('shulker-')) ? 'shulker_service' :
     null;
   const typeByCategoryId = Object.entries(TICKET_TYPES).find(([, definition]) => definition.categoryId === channel.parentId)?.[0];
   const typeId = typeFromChannelName || typeByCategoryId || ticketDefinitionFromCategory(categoryName);
@@ -203,10 +207,12 @@ export async function createTicketChannel({ guild, user, typeId, answers = {} })
     name,
     type: ChannelType.GuildText,
     parent: category.id,
-    topic: `Ticket owner: ${user.id} | This is the start of the #${name} private channel.`,
+    topic: `Ticket owner: ${user.id} | This is the start of the #${name} private channel. | Ticket service: ${typeId}`,
     permissionOverwrites: overwrites,
     reason: `TigerBot ticket opened by ${user.tag} (${ticket.label})`,
   });
+
+  await ticketLifecycleLogger.created(channel, { ownerId: user.id, typeId, service: ticket.label, section: ticket.categoryName, code });
 
   const mentions = pingRoles.map((role) => `<@&${role.id}>`).join(' ');
   const displayName = user.displayName || user.username;
@@ -337,7 +343,7 @@ export async function closeTicketsForUser(guild, userId) {
   for (const channel of tickets) {
     try {
       // Use the bot user as the actor because the owner has left the server.
-      await closeTicket(channel, guild.client.user);
+      await closeTicket(channel, guild.client.user, 'Ticket owner left the server');
       closed += 1;
     } catch (error) {
       console.warn(`Could not auto-close ticket ${channel.id} after owner ${userId} left: ${error.message}`);
@@ -347,7 +353,7 @@ export async function closeTicketsForUser(guild, userId) {
   return closed;
 }
 
-export async function closeTicket(channel, actor) {
+export async function closeTicket(channel, actor, reason = 'Ticket close confirmed') {
   const ticket = getTicketFromChannel(channel);
   if (!ticket) throw new Error('This channel is not a managed ticket.');
   const transcriptChannel = await findUtilityChannel(channel.guild, TRANSCRIPT_CHANNEL_NAME);
@@ -366,6 +372,7 @@ export async function closeTicket(channel, actor) {
     || String(channel.topic || '').match(/Ticket owner:\s*(\d{17,20})\b/)?.[1]
     || ticket.openerId;
   const subject = TICKET_TYPES[ticket.typeId]?.label || ticket.categoryName || 'Support Ticket';
+  const lifecycle = await ticketLifecycleLogger.capture(channel, { ownerId: creatorId });
 
   // Keep every previous transcript message in the transcripts channel.
   // Each closed ticket gets its own persistent transcript entry, so closing
@@ -438,7 +445,8 @@ export async function closeTicket(channel, actor) {
     // Do not let a failed DM prevent the ticket from being closed.
     console.warn(`Could not DM transcript to ticket creator ${ticket.openerId}: ${dmError.message}`);
   }
-  await channel.delete(`Ticket closed by ${actorName}`);
+  await channel.delete(`${TICKET_LIFECYCLE_REASON_PREFIX} Ticket closed by ${actorName}`);
+  await ticketLifecycleLogger.closed(channel, lifecycle, actor?.id || actor?.user?.id, reason);
   // Only discard the timer after a successful close; failed closes are retried.
   await clearCloseRequest(channel.id);
 }
@@ -479,7 +487,7 @@ export async function processCloseRequestTimers(client) {
         continue;
       }
       // closeTicket clears the timer only after the channel was deleted.
-      await closeTicket(channel, client.user);
+      await closeTicket(channel, client.user, '24-hour close request expired');
     } catch (error) {
       console.warn(`Could not auto-close ticket ${request.ticketId}: ${error.message}`);
     } finally {
