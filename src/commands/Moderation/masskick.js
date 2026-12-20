@@ -1,3 +1,4 @@
+import { moderatorAuditReason } from '../../services/moderation/moderationAuditLogger.js';
 import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { createEmbed, successEmbed, warningEmbed } from '../../utils/embeds.js';
 import { logModerationAction } from '../../utils/moderation.js';
@@ -102,7 +103,7 @@ export default {
                         continue;
                     }
 
-                    await member.kick(reason);
+                    await member.kick(moderatorAuditReason(interaction.user.id, reason));
 
                     results.successful.push({
                         user: member.user.tag,

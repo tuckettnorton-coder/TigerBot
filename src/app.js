@@ -37,7 +37,7 @@ class TitanBot extends Client {
 
         GatewayIntentBits.GuildVoiceStates,             
 
-        GatewayIntentBits.GuildBans,                    
+        GatewayIntentBits.GuildModeration, // Bans and guild audit-log entry events                    
       ],
     });
 

@@ -1,3 +1,4 @@
+import { moderatorAuditReason } from '../../services/moderation/moderationAuditLogger.js';
 import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { createEmbed, successEmbed, warningEmbed } from '../../utils/embeds.js';
 import { logModerationAction } from '../../utils/moderation.js';
@@ -107,7 +108,7 @@ export default {
                     }
 
                     await interaction.guild.members.ban(userId, {
-                        reason: reason,
+                        reason: moderatorAuditReason(interaction.user.id, reason),
                         deleteMessageSeconds: deleteDays * 24 * 60 * 60
                     });
 

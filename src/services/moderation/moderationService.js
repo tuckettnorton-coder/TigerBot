@@ -4,6 +4,7 @@ import { PermissionFlagsBits } from 'discord.js';
 import { logger } from '../../utils/logger.js';
 import { TitanBotError, ErrorTypes } from '../../utils/errorHandler.js';
 import { logModerationAction } from '../../utils/moderation.js';
+import { moderatorAuditReason } from './moderationAuditLogger.js';
 import { sendPunishmentNotice, withRemovalNotice } from '../../utils/punishmentNotice.js';
 import { getFromDb, setInDb } from '../../utils/database.js';
 
@@ -236,7 +237,7 @@ export class ModerationService {
       }
 
       const { dmStatus } = await withRemovalNotice(user, { guild, action: 'ban', reason },
-        () => guild.members.ban(user.id, { reason }));
+        () => guild.members.ban(user.id, { reason: moderatorAuditReason(moderator.id, reason) }));
 
       const caseId = await logModerationAction({
         client: guild.client,
@@ -298,7 +299,7 @@ export class ModerationService {
       }
 
       const { dmStatus } = await withRemovalNotice(member.user, { guild, action: 'kick', reason },
-        () => member.kick(reason));
+        () => member.kick(moderatorAuditReason(moderator.id, reason)));
 
       const caseId = await logModerationAction({
         client: guild.client,
@@ -358,7 +359,7 @@ export class ModerationService {
         );
       }
 
-      const timedOutMember = await member.timeout(durationMs, reason);
+      const timedOutMember = await member.timeout(durationMs, moderatorAuditReason(moderator.id, reason));
       const notice = await sendPunishmentNotice(member.user, {
         guild, action: 'timeout', reason, durationMs,
         endsAt: timedOutMember?.communicationDisabledUntilTimestamp ?? Date.now() + durationMs,

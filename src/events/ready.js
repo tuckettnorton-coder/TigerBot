@@ -3,6 +3,7 @@ import { logger, startupLog } from "../utils/logger.js";
 import config from "../config/application.js";
 import { reconcileTicketPanels, reconcileVerificationPanels } from "../services/panelHealthService.js";
 import { initRiffyAfterReady } from "../services/music/riffySetup.js";
+import { moderationAuditLogger } from "./guildAuditLogEntryCreate.js";
 
 export default {
   name: Events.ClientReady,
@@ -10,6 +11,7 @@ export default {
 
   async execute(client) {
     try {
+      moderationAuditLogger.start(client);
       client.user.setPresence(config.bot.presence);
 
       startupLog(`Ready! Logged in as ${client.user.tag}`);
