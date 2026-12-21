@@ -106,9 +106,9 @@ test('targetless disconnect can only infer member / source call from a single de
   assert.equal(n.sent[0].id, VOICE_MODERATION_LOG_CHANNELS.disconnect);
   const embed = n.sent[0].payload.embeds[0];
   assert.match(field(embed, 'Likely member(s)'), new RegExp(user));
-  assert.match(field(embed, 'Disconnected from'), /General VC/);
+  assert.match(field(embed, 'Likely disconnected from'), /General VC/);
   assert.match(field(embed, 'Moderator / executor'), new RegExp(moderator));
-  assert.match(field(embed, 'Attribution'), /inferred/);
+  assert.equal(field(embed, 'Attribution'), undefined);
 });
 
 test('two simultaneous departures for one audit are ambiguous; do not blame the wrong member', async () => {
@@ -174,9 +174,9 @@ test('grouped disconnect audit count increases produce an additional log without
   assert.equal(m.sent.length, 2);
   const embed = m.sent[1].payload.embeds[0];
   assert.match(field(embed, 'Likely member(s)'), new RegExp(member2));
-  assert.match(field(embed, 'Disconnected from'), /Gaming/);
+  assert.match(field(embed, 'Likely disconnected from'), /Gaming/);
   assert.equal(field(embed, 'Members disconnected'), '1');
-  assert.match(field(embed, 'Action observed at (approximate)'), /<t:/);
+  assert.match(field(embed, 'Action time (approx.)'), /<t:/);
 });
 
 test('rapid grouped disconnects before delivery are combined and associated with their respective calls', async () => {
@@ -190,6 +190,26 @@ test('rapid grouped disconnects before delivery are combined and associated with
   assert.equal(m.sent.length, 1);
   const embed = m.sent[0].payload.embeds[0];
   assert.equal(field(embed, 'Members disconnected'), '2');
-  assert.match(field(embed, 'Disconnected from'), new RegExp(user + '.*General VC'));
-  assert.match(field(embed, 'Disconnected from'), new RegExp(member2 + '.*Gaming'));
+  assert.match(field(embed, 'Likely disconnected from'), new RegExp(user + '.*General VC'));
+  assert.match(field(embed, 'Likely disconnected from'), new RegExp(member2 + '.*Gaming'));
+});
+
+test('voice log embeds are compact; mute and deafen never include reason, disconnect only shows an actual reason', () => {
+  const guild = { client: { user: { id: bot } } };
+  const match = { matches: [{ channelId: vc.id, channelName: vc.name }], inferred: false };
+  for (const type of ['mute', 'deafen']) {
+    const entry = audit(24, { reason: 'Example' });
+    const embed = buildVoiceModerationEmbed({ type, entry, at, count: 1 }, match, guild);
+    assert.equal(field(embed, 'Reason'), undefined);
+    assert.equal(field(embed, 'Attribution'), undefined);
+    assert.equal(embed.fields.length, 4);
+  }
+  const entry = audit(27, { targetId: null });
+  const unknown = buildVoiceModerationEmbed({ type: 'disconnect', entry, at, count: 1 }, { matches: [], inferred: false }, guild);
+  assert.equal(field(unknown, 'User'), 'Unknown');
+  assert.equal(field(unknown, 'Disconnected from'), 'Unknown');
+  assert.equal(field(unknown, 'Reason'), undefined);
+  assert.equal(field(unknown, 'Attribution'), undefined);
+  const reason = buildVoiceModerationEmbed({ type: 'disconnect', entry: { ...entry, reason: 'Disruptive behavior' }, at, count: 1 }, { matches: [], inferred: false }, guild);
+  assert.equal(field(reason, 'Reason'), 'Disruptive behavior');
 });

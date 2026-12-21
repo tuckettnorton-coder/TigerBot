@@ -87,11 +87,11 @@ export function matchVoiceAction(action, observations, audits) {
 }
 
 function userLabel(id) {
-  return id ? `<@${id}> (\`${id}\`)` : 'Unknown (not supplied by Discord)';
+  return id ? `<@${id}> (\`${id}\`)` : 'Unknown';
 }
 
 function channelLabel(id, name) {
-  if (!id) return 'Unknown (voice channel could not be verified)';
+  if (!id) return 'Unknown';
   return `<#${id}>${name ? ` — ${name}` : ''} (\`${id}\`)`;
 }
 
@@ -105,9 +105,9 @@ export function buildVoiceModerationEmbed(action, match, guild) {
   const executor = entry.executorId ?? entry.executor?.id;
   const botId = guild.client.user?.id;
   const ownBot = executor && executor === botId;
-  let reason = entry.reason || 'No reason provided';
+  let reason = entry.reason || '';
   const marker = ownBot ? /^\[TigerBot moderator:(\d{17,20})\] /.exec(reason) : null;
-  if (marker) reason = reason.slice(marker[0].length) || 'No reason provided';
+  if (marker) reason = reason.slice(marker[0].length);
   const confirmedChannel = type === 'disconnect' ? disconnectChannelId(entry) : null;
   const member = target ? userLabel(target) :
     match.inferred ? match.matches.map(o => userLabel(o.userId)).join('\n') : userLabel(null);
@@ -118,18 +118,19 @@ export function buildVoiceModerationEmbed(action, match, guild) {
   const fields = [
     { name: match.inferred ? 'Likely member(s)' : 'User', value: truncate(member), inline: true },
     { name: 'Moderator / executor', value: userLabel(marker?.[1] ?? executor), inline: true },
-    { name: type === 'disconnect' ? 'Disconnected from' : 'Voice channel', value: truncate(vc), inline: false },
-    { name: approximateTime ? 'Action observed at (approximate)' : 'Action time',
+    { name: type === 'disconnect' ? (match.inferred && !confirmedChannel ? 'Likely disconnected from' : 'Disconnected from') : 'Voice channel', value: truncate(vc), inline: false },
+    { name: approximateTime ? 'Action time (approx.)' : 'Action time',
       value: `<t:${Math.floor(at / 1000)}:F> (<t:${Math.floor(at / 1000)}:R>)`, inline: false },
-    { name: 'Reason', value: truncate(reason), inline: false },
   ];
-  if (type === 'disconnect') fields.push({ name: 'Members disconnected', value: String(count), inline: true });
-  if (match.inferred) fields.push({ name: 'Attribution', value: 'Discord confirms the executor and disconnect count. Member and voice channel are inferred from recent voice-state changes, not confirmed by the audit log.' });
-  else if (type === 'disconnect' && !target) fields.push({ name: 'Attribution', value: 'Discord confirms the executor and disconnect count, but the affected member could not be identified reliably.' });
-  else if (!confirmedChannel && !match.matches.length) fields.push({ name: 'Attribution', value: 'Discord confirms the member and executor, but the voice channel at the time could not be verified.' });
-  if (marker) fields.push({ name: 'Source', value: `TigerBot command via ${userLabel(executor)}` });
-  else if (ownBot || entry.executor?.bot) fields.push({ name: 'Source', value: 'Bot action; original moderator not verified.' });
-  return { ...ACTIONS[type], fields, timestamp: new Date(at).toISOString(), footer: { text: `TigerBot voice moderation • Audit log ID: ${entry.id}` } };
+  if (type === 'disconnect') {
+    fields.push({ name: 'Members disconnected', value: String(count), inline: true });
+    if (reason.trim() && reason !== 'No reason provided') {
+      fields.push({ name: 'Reason', value: truncate(reason), inline: false });
+    }
+  }
+  if (marker) fields.push({ name: 'Source', value: `TigerBot via ${userLabel(executor)}` });
+  else if (ownBot || entry.executor?.bot) fields.push({ name: 'Source', value: 'Bot action • moderator unverified' });
+  return { ...ACTIONS[type], fields, timestamp: new Date(at).toISOString(), footer: { text: `TigerBot • Audit ID: ${entry.id}` } };
 }
 
 export class VoiceModerationLogger {
