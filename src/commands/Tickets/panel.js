@@ -1,6 +1,9 @@
 import {
   ActionRowBuilder,
-  EmbedBuilder,
+  ContainerBuilder,
+  MessageFlags,
+  SeparatorBuilder,
+  TextDisplayBuilder,
   PermissionFlagsBits,
   SlashCommandBuilder,
   StringSelectMenuBuilder,
@@ -9,18 +12,20 @@ import { TICKET_TYPES } from '../../config/ticketTypes.js';
 import { ensureTicketInfrastructure } from '../../services/ticketService.js';
 
 const TICKET_PANEL_DESCRIPTION = [
-  '**Staff members will never contact you via direct messages to trade spawners.**',
-  '',
-  '📋 **Ticket Rules**',
-  '• No troll tickets or unnecessary pings to staff.',
-  '• Ask your question clearly and right away.',
-  '• Check <#1504948495948452001> <#1513625068239065158> <#1513625388503535657>',
-  '  <#1519838464374476991> <#1525901034747330693> <#1545124171502329916> <#1513947221815590932> before opening a ticket.',
-  '• Tickets inactive for 1+ days will be closed.',
-  '• Fake giveaway claims or trolling will result in a timeout.',
-  '• Staff will never DM you — all responses stay in the ticket.',
-  '',
-  '⏳ **A staff member will get to you shortly.**',
+  'Please select the category that best describes your request from the dropdown below. This will open a private ticket channel for you and our staff.',
+  '**Read the rules before opening a ticket.**',
+].join('\n');
+
+const TICKET_PANEL_RULES = [
+  '**Ticket Rules:**',
+  '1.  Be respectful to staff and other players.',
+  '2.  Do not spam or flood the ticket with messages.',
+  '3.  Provide clear and concise information about your issue.',
+  '4.  Follow any instructions given by staff.',
+  '5.  Do not share personal information in the ticket.',
+  '6.  Tickets may be closed if inactive for a period of time.',
+  '7.  Abusing the ticket system may result in penalties.',
+  '8.  If you ping staff more than once, your ticket will get closed and if its a giveaway ticket you **WONT** get paid!',
 ].join('\n');
 
 export default {
@@ -62,7 +67,7 @@ export default {
 
       const menu = new StringSelectMenuBuilder()
         .setCustomId('ticket_select')
-        .setPlaceholder('Select what you need help with')
+        .setPlaceholder('Select an option...')
         .addOptions(
           Object.entries(TICKET_TYPES).filter(([, ticket]) => !ticket.botOnly).map(([value, ticket]) => ({
             value,
@@ -72,14 +77,18 @@ export default {
           })),
         );
 
-      const embed = new EmbedBuilder()
-        .setTitle('🎫 Tiger Market Support')
-        .setDescription(TICKET_PANEL_DESCRIPTION)
-        .setFooter({ text: 'Tiger Market Support • Select a category below to open a ticket' });
+      const container = new ContainerBuilder()
+        .setAccentColor(0xffc107)
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent('# 🎫 Create a New Ticket'))
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(TICKET_PANEL_DESCRIPTION))
+        .addSeparatorComponents(new SeparatorBuilder().setDivider(true))
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(TICKET_PANEL_RULES))
+        .addSeparatorComponents(new SeparatorBuilder().setDivider(true))
+        .addActionRowComponents(new ActionRowBuilder().addComponents(menu));
 
       await interaction.channel.send({
-        embeds: [embed],
-        components: [new ActionRowBuilder().addComponents(menu)],
+        flags: MessageFlags.IsComponentsV2,
+        components: [container],
       });
 
       await interaction.editReply('✅ Ticket panel posted. All required ticket categories and private ticket log/transcript channels were checked automatically.');

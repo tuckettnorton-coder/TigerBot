@@ -1,4 +1,4 @@
-import { ActionRowBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, StringSelectMenuBuilder, StringSelectMenuOptionBuilder } from 'discord.js';
+import { ActionRowBuilder, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle, StringSelectMenuBuilder, StringSelectMenuOptionBuilder } from 'discord.js';
 import { TICKET_TYPES } from '../../config/ticketTypes.js';
 import { createTicketChannel, logTicket, findExistingTicket } from '../../services/ticketService.js';
 import { registerTicketEphemeral, clearTicketEphemeralLater, ticketCancelRow } from '../../utils/ticketEphemeral.js';
@@ -14,10 +14,8 @@ async function resetMainTicketMenu(interaction) {
 
   // Rebuild the original select-menu state so Discord immediately clears the
   // user's selection and shows the original placeholder again.
-  const components = message.components.map((row) => {
-    const data = row.toJSON();
-    data.components = data.components.map((component) => {
-      if (component.type !== 3) return component;
+  const resetComponent = (component) => {
+    if (component.type === 3) {
       return {
         ...component,
         placeholder: component.placeholder || 'Click for what you need',
@@ -25,11 +23,19 @@ async function resetMainTicketMenu(interaction) {
           ? component.options.map((option) => ({ ...option, default: false }))
           : component.options,
       };
-    });
-    return data;
-  });
+    }
+    if (Array.isArray(component.components)) {
+      return { ...component, components: component.components.map(resetComponent) };
+    }
+    return component;
+  };
+  const components = message.components.map((component) => resetComponent(component.toJSON()));
+  const payload = { components };
+  if (message.flags?.has(MessageFlags.IsComponentsV2)) {
+    payload.flags = MessageFlags.IsComponentsV2;
+  }
 
-  await message.edit({ components }).catch(() => {});
+  await message.edit(payload).catch(() => {});
 }
 
 function buildPaidAdPlanMenu() { const p=loadPaidAdPrices(); return new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('paid_ad_plan').setPlaceholder('Choose your advertisement plan...').addOptions(new StringSelectMenuOptionBuilder().setLabel(`💎 Premium Bundle — $${Number(p.premium).toFixed(2)}`).setDescription('@everyone • Private Channel • Scheduled • +7 Days').setValue('premium'),new StringSelectMenuOptionBuilder().setLabel(`🚀 Standard Bundle — $${Number(p.standard).toFixed(2)}`).setDescription('Partner Ping • Private Channel • +3 Days').setValue('standard'),new StringSelectMenuOptionBuilder().setLabel(`📢 Basic Bundle — $${Number(p.basic).toFixed(2)}`).setDescription('@here Ping').setValue('basic'))); }
