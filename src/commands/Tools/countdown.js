@@ -2,11 +2,10 @@ import { SlashCommandBuilder, MessageFlags } from 'discord.js';
 import { successEmbed } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
-import { createControlButtons, formatTime, startCountdown } from '../../handlers/countdownButtons.js';
+import { randomBytes } from 'node:crypto';
+import { formatTime, startCountdown } from '../../handlers/countdownButtons.js';
 
-const activeCountdowns = new Map();
-
-export { activeCountdowns };
+export { activeCountdowns } from '../../handlers/countdownButtons.js';
 
 export default {
     data: new SlashCommandBuilder()
@@ -60,36 +59,42 @@ export default {
             throw new Error("Countdown cannot be longer than 24 hours.");
         }
 
-        const endTime = Date.now() + totalSeconds * 1000;
-        const countdownId = `${interaction.channelId}-${Date.now()}`;
-
-        const row = createControlButtons(countdownId);
+        const countdownId = `${interaction.channelId}-${Date.now()}-${randomBytes(4).toString('hex')}`;
 
         const initialEmbed = successEmbed(
             `⏱️ ${title}`,
             `Time remaining: **${formatTime(totalSeconds)}**`,
         );
 
-        const message = await interaction.channel.send({
-            embeds: [initialEmbed],
-            components: [row],
-        });
-
-        const countdownData = {
-            message,
-            endTime,
+        const message = await interaction.channel.send({ embeds: [initialEmbed], components: [] });
+        const state = {
+            id: countdownId,
+            guildId: interaction.guildId ?? null,
+            channelId: interaction.channelId,
+            messageId: message.id,
+            endTime: Date.now() + totalSeconds * 1000,
             remainingTime: totalSeconds * 1000,
-            isPaused: false,
+            status: 'running',
             title,
-            lastUpdate: Date.now(),
-            interval: null,
         };
 
-        activeCountdowns.set(countdownId, countdownData);
-        startCountdown(countdownId, countdownData, activeCountdowns);
+        let shown;
+        try {
+            shown = await startCountdown(interaction.client, state, message);
+        } catch (error) {
+            logger.error('Could not save countdown:', error);
+            await message.edit({
+                embeds: [successEmbed(`⏱️ ${title} (Not started)`, 'Could not save the countdown. Please try again.')],
+                components: [],
+            }).catch(() => {});
+            return InteractionHelper.safeEditReply(interaction, {
+                content: "❌ Countdown not started because persistent storage is unavailable.",
+                flags: MessageFlags.Ephemeral,
+            });
+        }
 
         await InteractionHelper.safeEditReply(interaction, {
-            content: "✅ Countdown started!",
+            content: shown ? "✅ Countdown started!" : "✅ Countdown saved; the message will update when Discord is available.",
             flags: MessageFlags.Ephemeral,
         });
     },

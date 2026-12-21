@@ -11,6 +11,7 @@ import { sponsorService } from "../services/sponsorService.js";
 import { allowedRoleService } from "../services/allowedRoleService.js";
 import { absenceService } from "../services/absenceService.js";
 import { migrateBuildingBuilderRole } from "../commands/Utility/building-update.js";
+import { restoreCountdowns } from "../handlers/countdownButtons.js";
 
 export default {
   name: Events.ClientReady,
@@ -34,6 +35,7 @@ export default {
       sponsorService.start(client);
       allowedRoleService.start(client);
       absenceService.start(client);
+      void restoreCountdowns(client).catch(error => logger.warn('Initial countdown recovery failed:', error));
       client.user.setPresence(config.bot.presence);
 
       startupLog(`Ready! Logged in as ${client.user.tag}`);

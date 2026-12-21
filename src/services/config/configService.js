@@ -8,8 +8,7 @@ import { wrapServiceClassMethods } from '../../utils/serviceErrorBoundary.js';
 import { z } from 'zod';
 import { LogIgnoreSchema, LoggingConfigSchema } from '../../utils/schemas.js';
 
-const configChangeHistory = new Map();
-const CONFIG_HISTORY_LIMIT = 100;
+import { appendConfigHistory, readConfigHistory } from './configHistoryStore.js';
 
 const CONFIG_VALIDATION_RULES = {
     logChannelId: { type: 'channel', required: false },
@@ -387,7 +386,7 @@ class ConfigService {
 
         await setGuildConfig(client, guildId, updatedConfig);
 
-        this.recordChange(guildId, {
+        await this.recordChange(client, guildId, {
             key,
             oldValue,
             newValue: value,
@@ -468,16 +467,14 @@ class ConfigService {
         const updatedConfig = { ...currentConfig, ...validatedUpdates };
         await setGuildConfig(client, guildId, updatedConfig);
 
-        for (const [key, value] of Object.entries(validatedUpdates)) {
-            this.recordChange(guildId, {
-                key,
-                oldValue: currentConfig[key],
-                newValue: value,
-                changedBy: adminId,
-                isBulkUpdate: true,
-                timestamp: new Date().toISOString()
-            });
-        }
+        await this.recordChanges(client, guildId, Object.entries(validatedUpdates).map(([key, value]) => ({
+            key,
+            oldValue: currentConfig[key],
+            newValue: value,
+            changedBy: adminId,
+            isBulkUpdate: true,
+            timestamp: new Date().toISOString()
+        })));
 
         logger.info(`[CONFIG_SERVICE] Bulk update completed`, {
             guildId,
@@ -495,28 +492,26 @@ class ConfigService {
         };
     }
 
-    static recordChange(guildId, changeData) {
-        if (!configChangeHistory.has(guildId)) {
-            configChangeHistory.set(guildId, []);
-        }
-
-        const history = configChangeHistory.get(guildId);
-        history.push(changeData);
-
-        if (history.length > CONFIG_HISTORY_LIMIT) {
-            history.shift();
-        }
-
-        logger.debug(`[CONFIG_SERVICE] Change recorded for audit trail`, {
-            guildId,
-            key: changeData.key,
-            historySize: history.length
-        });
+    static async recordChange(client, guildId, changeData) {
+        return this.recordChanges(client, guildId, [changeData]);
     }
 
-    static getChangeHistory(guildId, limit = 20) {
-        const history = configChangeHistory.get(guildId) || [];
-        return history.slice(-limit).reverse();
+    static async recordChanges(client, guildId, changes) {
+        try {
+            await appendConfigHistory(client.db, guildId, changes);
+        } catch (error) {
+            logger.error('[CONFIG_SERVICE] Configuration saved but history write failed', { guildId, error });
+            throw createError(
+                'Configuration history write failed',
+                ErrorTypes.DATABASE,
+                'The configuration was saved, but the change history could not be recorded. Please notify staff to check storage.',
+                { guildId },
+            );
+        }
+    }
+
+    static async getChangeHistory(client, guildId, limit = 20) {
+        return readConfigHistory(client.db, guildId, limit);
     }
 
     static async resetSetting(client, guildId, key, adminId) {
@@ -534,7 +529,7 @@ class ConfigService {
         const updatedConfig = { ...currentConfig, [key]: defaultValue };
         await setGuildConfig(client, guildId, updatedConfig);
 
-        this.recordChange(guildId, {
+        await this.recordChange(client, guildId, {
             key,
             oldValue,
             newValue: defaultValue,
