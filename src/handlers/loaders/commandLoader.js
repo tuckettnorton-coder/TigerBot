@@ -10,7 +10,7 @@ const __dirname = path.dirname(__filename);
 const MAX_COMMANDS = 100;
 const COMMAND_COUNT_WARN_THRESHOLD = 90;
 const PRIORITY_COMMANDS = ['updatepanel', 'giveaway', 'auto-giveaway', 'schematic', 'render', 'server'];
-const REMOVED_COMMAND_NAMES = new Set(['avatar', 'fight', 'search', 'weather', 'work']);
+const REMOVED_COMMAND_NAMES = new Set(['avatar', 'fight', 'search', 'weather', 'work', 'massban', 'masskick', 'todo']);
 
 function getSubcommandInfo(commandData) {
     const subcommands = [];
@@ -121,6 +121,10 @@ export async function loadCommands(client) {
             command.category = category;
             command.filePath = normalizedPath;
             const primaryCommandName = command.data.name;
+            if (REMOVED_COMMAND_NAMES.has(primaryCommandName)) {
+                logger.debug(`Skipping removed command /${primaryCommandName}`);
+                continue;
+            }
             
             if (!uniqueCommandNames.has(primaryCommandName)) {
                 uniqueCommandNames.add(primaryCommandName);
@@ -189,7 +193,7 @@ function collectCommandPayloads(client) {
         }
 
         const commandName = command.data.name;
-        if (registeredNames.has(commandName)) continue;
+        if (REMOVED_COMMAND_NAMES.has(commandName) || registeredNames.has(commandName)) continue;
 
         registeredNames.add(commandName);
         const commandJson = command.data.toJSON();

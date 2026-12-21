@@ -75,6 +75,13 @@ export default {
           return;
         }
 
+        // Old shared to-do panels and open modals may still be present in Discord.
+        // They are retired; acknowledge the interaction without touching saved tasks.
+        if ((interaction.isButton() || interaction.isModalSubmit()) && interaction.customId?.startsWith('shared_todo_')) {
+          await interaction.reply({ content: 'The to-do feature has been removed.', flags: MessageFlags.Ephemeral });
+          return;
+        }
+
         if (interaction.isChatInputCommand()) {
           try {
             logger.info(`Command executed: /${interaction.commandName} by ${interaction.user.tag}`, {
@@ -254,33 +261,6 @@ export default {
             }
           }
         } else if (interaction.isButton()) {
-          if (interaction.customId.startsWith('shared_todo_')) {
-            const parts = interaction.customId.split('_');
-            const buttonType = parts.slice(0, 3).join('_');
-            const listId = parts[3];
-            const button = client.buttons.get(buttonType);
-
-            if (button) {
-              try {
-                await button.execute(interaction, client, [listId]);
-              } catch (error) {
-                await handleInteractionError(interaction, error, withTraceContext({
-                  type: 'button',
-                  customId: interaction.customId,
-                  handler: 'todo'
-                }, interactionTraceContext));
-              }
-            } else {
-              throw createError(
-                `No button handler found for ${buttonType}`,
-                ErrorTypes.CONFIGURATION,
-                'This button is not available.',
-                withTraceContext({ buttonType }, interactionTraceContext)
-              );
-            }
-            return;
-          }
-
           const [customId, ...args] = interaction.customId.split(':');
           const button = client.buttons.get(customId);
 
