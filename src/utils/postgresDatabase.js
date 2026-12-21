@@ -376,6 +376,15 @@ class PostgreSQLDatabase {
         if (!this.isAvailable()) throw new Error('PostgreSQL unavailable for durable read');
         const canonicalKey = canonicalizeKey(key);
         const parsedKey = parseKey(canonicalKey);
+        if (parsedKey.type === 'guild_config') {
+            // Unlike getStructuredData(), do not catch a SQL failure and
+            // return defaults. The caller must not overwrite saved config.
+            const result = await this.pool.query(
+                `SELECT config FROM ${pgConfig.tables.guilds} WHERE id = $1`,
+                [parsedKey.guildId],
+            );
+            return result.rows.length > 0 ? result.rows[0].config : defaultValue;
+        }
         if (!isTempBackedType(parsedKey.type)) throw new Error('Durable read requires a key-value storage key');
         return this._getWithLegacyFallback(parsedKey.fullKey, key, defaultValue);
     }

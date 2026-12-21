@@ -14,6 +14,7 @@ import { processGiveawaySchedules } from './services/giveawayScheduler.js';
 import { processCloseRequestTimers } from './services/ticketService.js';
 import { processServerBackups } from './services/serverBackupService.js';
 import { processAutoMessages } from './services/autoMessageScheduler.js';
+import { restoreCountdowns } from './handlers/countdownButtons.js';
 import { loadCommands, registerCommands as registerSlashCommands } from './handlers/loaders/commandLoader.js';
 import { runSafeTask, handleTaskError, ErrorCodes } from './utils/errorHandler.js';
 import { initializeMusic } from './services/music/riffySetup.js';

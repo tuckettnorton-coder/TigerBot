@@ -17,31 +17,31 @@ export function unwrapReplitData(data) {
 }
 
 /**
- * Low-level guild config read. Returns normalized config with defaults;
- * never throws — callers use the guild config service for typed errors.
+ * Read the saved configuration on either supported persistent backend.
+ * Defaults are only valid when there is genuinely no record. Never turn
+ * failed reads into empty/default settings that a later update can overwrite.
  */
 export async function readGuildConfig(client, guildId, context = {}) {
     try {
         if (!client?.db || typeof client.db.get !== 'function') {
-            logger.warn(`Database unavailable for readGuildConfig in guild ${guildId}`);
-            return normalizeGuildConfig({}, GUILD_CONFIG_DEFAULTS);
+            throw new Error('Database unavailable for guild configuration read');
         }
 
-        if (typeof client.db.isAvailable === 'function' && !client.db.isAvailable()) {
-            logger.warn(`PostgreSQL unavailable for readGuildConfig in guild ${guildId}`, {
-                traceId: context.traceId,
-                guildId,
-            });
-            return normalizeGuildConfig({}, GUILD_CONFIG_DEFAULTS);
-        }
-
-        const rawConfig = await client.db.get(getGuildConfigKey(guildId), null);
+        const key = getGuildConfigKey(guildId);
+        // isAvailable() only describes PostgreSQL; local file-backed storage
+        // is also persistent and must be read normally.
+        const rawConfig = typeof client.db.getDurable === 'function'
+            ? await client.db.getDurable(key, null)
+            : await client.db.get(key, null);
 
         if (rawConfig === null) {
             return normalizeGuildConfig({}, GUILD_CONFIG_DEFAULTS);
         }
 
         const cleanedConfig = unwrapReplitData(rawConfig);
+        if (!cleanedConfig || typeof cleanedConfig !== 'object' || Array.isArray(cleanedConfig)) {
+            throw new Error('Saved guild configuration is not a valid object');
+        }
         return normalizeGuildConfig(cleanedConfig, GUILD_CONFIG_DEFAULTS);
     } catch (error) {
         logger.error(`Error fetching config for guild ${guildId}`, {
@@ -51,7 +51,12 @@ export async function readGuildConfig(client, guildId, context = {}) {
             userId: context.userId,
             command: context.command,
         });
-        return normalizeGuildConfig({}, GUILD_CONFIG_DEFAULTS);
+        throw createError(
+            'Failed to read saved server configuration',
+            ErrorTypes.DATABASE,
+            'Server settings could not be loaded. No configuration changes were made. Please try again when storage is available.',
+            { guildId, ...context },
+        );
     }
 }
 
