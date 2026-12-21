@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
+import { prepareSponsorProgressEmojis, renderSponsorProgressBar } from './sponsorProgressBar.js';
 
 export const SPONSOR_LOG_CHANNEL_ID = '1584355125655375973';
 // Minimum cumulative in-game sponsorship for each mutually exclusive tier.
 export const SPONSOR_TIERS = Object.freeze([
   { roleId: '1545125607585615872', minimum: 25_000_000n },
-  { roleId: '1545125744244564060', minimum: 50_000_000n },
-  { roleId: '1545125915959496755', minimum: 100_000_000n },
-  { roleId: '1545126005675524136', minimum: 500_000_000n },
+  { roleId: '1545125744244564060', minimum: 101_000_000n },
+  { roleId: '1545125915959496755', minimum: 751_000_000n },
+  { roleId: '1545126005675524136', minimum: 3_100_000_000n },
 ]);
 
 const MAX_BALANCE = 10n ** 30n - 1n;
@@ -38,18 +39,19 @@ export function getSponsorSummary(balances, userId) {
   const current = [...SPONSOR_TIERS].reverse().find(tier => total >= tier.minimum) || null;
   const next = SPONSOR_TIERS.find(tier => total < tier.minimum) || null;
   const funded = Object.values(balances).map(value => BigInt(value)).filter(value => value > 0n);
+  const currentMinimum = current?.minimum ?? 0n;
   const rank = total > 0n ? 1 + funded.filter(value => value > total).length : null;
   return {
     total: total.toString(),
     tierId: current?.roleId || null,
     nextTierId: next?.roleId || null,
     remaining: String(next ? next.minimum - total : 0n),
-    progress: next ? Number((total * 100n) / next.minimum) : 100,
+    progress: next ? Number(((total - currentMinimum) * 100n) / (next.minimum - currentMinimum)) : 100,
     rank, sponsorCount: funded.length,
   };
 }
 
-export function applySponsorTransaction(state, { id, type, userId, actorId, amount, timestamp = Date.now() }) {
+export function applySponsorTransaction(state, { id, type, userId, actorId, amount, sponsorName, timestamp = Date.now() }) {
   if (!['add', 'remove'].includes(type)) throw new SponsorInputError('Invalid sponsor action.');
   const existing = state.transactions.find(tx => tx.id === id);
   if (existing) return existing;
@@ -65,7 +67,7 @@ export function applySponsorTransaction(state, { id, type, userId, actorId, amou
   state.balances[userId] = after.toString();
   const summary = getSponsorSummary(state.balances, userId);
   const operation = {
-    id, type, userId, actorId, amount: value.toString(), before: before.toString(),
+    id, type, userId, actorId, sponsorName: String(sponsorName || userId).slice(0, 100), amount: value.toString(), before: before.toString(),
     after: after.toString(), previousTier, ...summary, timestamp,
     roleStatus: 'Pending role update', logSent: false,
   };
@@ -77,31 +79,76 @@ export function applySponsorTransaction(state, { id, type, userId, actorId, amou
 const roleMention = id => id ? `<@&${id}>` : 'None';
 const userMention = id => `<@${id}> (\`${id}\`)`;
 
-export function buildSponsorEmbed(operation) {
+// Keep the sponsor profile in a single vertical description. Discord embeds
+// do not support arbitrary inline CSS, so use colored native emoji segments.
+function compactSponsorMoney(value) {
+  const amount = BigInt(value);
+  for (const [letter, divisor] of [['t', 1_000_000_000_000n], ['b', 1_000_000_000n], ['m', 1_000_000n], ['k', 1_000n]]) {
+    if (amount < divisor) continue;
+    const whole = amount / divisor;
+    const remainder = amount % divisor;
+    // Preserve exact amounts; don't silently round remaining sponsor money.
+    if (remainder === 0n) return `$${whole}${letter}`;
+    const decimal = (remainder * 1000n) / divisor;
+    if (decimal * divisor === remainder * 1000n) {
+      return `$${whole}.${decimal.toString().padStart(3, '0').replace(/0+$/, '')}${letter}`;
+    }
+    break;
+  }
+  return formatSponsorMoney(amount);
+}
+
+export function buildSponsorEmbed(operation, progressEmojis = null) {
+  if (operation.type === 'reset') {
+    return {
+      color: 0xed4245,
+      title: '🔻 Sponsor Balances Reset',
+      description: [
+        '**All active sponsor balances have been reset to zero.**',
+        '',
+        `**Recorded balances cleared:** ${operation.accountsReset}`,
+        `**Total removed:** ${formatSponsorMoney(operation.totalRemoved)}`,
+        `**Sponsor role holders found:** ${operation.roleHolders}`,
+        `**Reset by:** ${userMention(operation.actorId)}`,
+        `**Role cleanup:** ${operation.roleStatus}`,
+        '',
+        `<t:${Math.floor(operation.timestamp / 1000)}:F>`,
+      ].join('\n'),
+    };
+  }
   const added = operation.type === 'add';
-  const filled = Math.floor(operation.progress / 10);
-  const progressBar = '▰'.repeat(filled) + '▱'.repeat(10 - filled);
+  // Older queued transactions are formatted using the current requirements,
+  // while the recorded rank, amounts and transaction history stay intact.
+  const summary = getSponsorSummary({ [operation.userId]: operation.after }, operation.userId);
+  const progress = summary.progress;
+  const progressBar = renderSponsorProgressBar(progress, added, progressEmojis);
+  const remaining = summary.nextTierId
+    ? `${compactSponsorMoney(summary.remaining)} more to reach ${roleMention(summary.nextTierId)}`
+    : 'Highest sponsor tier reached!';
+  const rank = operation.rank ? `#${operation.rank} of ${operation.sponsorCount}` : 'Not ranked';
+  const name = String(operation.sponsorName || operation.userId).slice(0, 100);
   const change = `${added ? '+' : '−'}${formatSponsorMoney(operation.amount)}`;
-  const progressText = operation.nextTierId
-    ? `${progressBar} **${operation.progress}%**\n${formatSponsorMoney(operation.remaining)} remaining to ${roleMention(operation.nextTierId)}`
-    : `${progressBar} **100%**\nHighest sponsor tier reached.`;
+  const timestamp = Math.floor(operation.timestamp / 1000);
   return {
-    color: added ? 0xf1b928 : 0xed4245,
-    title: added ? '🏆 Sponsorship Added' : '🔻 Sponsorship Removed',
-    description: `**Sponsor balance: ${formatSponsorMoney(operation.after)}**\n${progressText}`,
-    fields: [
-      { name: 'Sponsor', value: userMention(operation.userId), inline: true },
-      { name: 'Recorded by', value: userMention(operation.actorId), inline: true },
-      { name: added ? 'Amount added' : 'Amount removed', value: change, inline: true },
-      { name: 'Previous balance', value: formatSponsorMoney(operation.before), inline: true },
-      { name: 'Rank', value: operation.rank ? `#${operation.rank} of ${operation.sponsorCount}` : 'Not ranked', inline: true },
-      { name: 'Previous tier', value: roleMention(operation.previousTier), inline: true },
-      { name: 'Earned tier', value: roleMention(operation.tierId), inline: true },
-      { name: 'Next tier', value: operation.nextTierId ? roleMention(operation.nextTierId) : 'Highest tier', inline: true },
-      { name: 'Role update', value: operation.roleStatus, inline: false },
-    ],
-    timestamp: new Date(operation.timestamp).toISOString(),
-    footer: { text: `Tiger Market • Sponsor transaction ${operation.id}` },
+    color: added ? 0xffbf00 : 0xed4245,
+    title: added ? `🏆 Sponsor Info: ${name}` : `🔻 Sponsor Removed: ${name}`,
+    description: [
+      `**Total Sponsored: ${formatSponsorMoney(operation.after)}**`,
+      '',
+      `${progressBar} **${progress}%**`,
+      remaining,
+      '',
+      `**Rank:** ${rank}`,
+      `**Current Tier:** ${roleMention(summary.tierId)}`,
+      `**Next Tier:** ${summary.nextTierId ? roleMention(summary.nextTierId) : 'Highest tier'}`,
+      '',
+      `**${added ? 'Added' : 'Removed'}:** ${change} • **Previous Total:** ${formatSponsorMoney(operation.before)}`,
+      `**Recorded by:** ${userMention(operation.actorId)}`,
+      operation.roleStatus === 'Applied' ? null : `**Role Update:** ${operation.roleStatus}`,
+      '',
+      '──────────────────',
+      `<t:${timestamp}:F>`,
+    ].filter(line => line !== null).join('\n'),
   };
 }
 
@@ -110,6 +157,9 @@ export class SponsorService {
     this.logger = logger;
     this.locks = new Map();
     this.timer = null;
+    this.progressEmojis = null;
+    this.progressEmojiPromise = null;
+    this.nextEmojiAttempt = 0;
   }
 
   isTargetGuild(guild) {
@@ -180,9 +230,20 @@ export class SponsorService {
     // Do not change old historical rank/balance snapshots. Only update the
     // unsent transaction for the member's most recent balance.
     const latest = state.transactions.findLast(tx => tx.userId === userId);
-    if (latest && !latest.logSent) latest.roleStatus = result.status;
+    if (latest && !latest.logSent && latest.after === state.balances[userId]) latest.roleStatus = result.status;
     await this.save(guild, state);
     return result.status;
+  }
+
+  async prepareProgressBar(client) {
+    if (this.progressEmojis) return this.progressEmojis;
+    if (this.progressEmojiPromise) return this.progressEmojiPromise;
+    if (Date.now() < this.nextEmojiAttempt) return null;
+    this.nextEmojiAttempt = Date.now() + 5 * 60_000;
+    this.progressEmojiPromise = prepareSponsorProgressEmojis(client, this.logger)
+      .then(emojis => { this.progressEmojis = emojis; return emojis; })
+      .finally(() => { this.progressEmojiPromise = null; });
+    return this.progressEmojiPromise;
   }
 
   async flushLocked(guild, state) {
@@ -194,10 +255,12 @@ export class SponsorService {
       this.logger.warn?.('Sponsor log channel unavailable; transactions retained for retry.');
       return;
     }
+    // Prepare/reuse original app-owned progress bar emojis when supported.
+    const progressEmojis = await this.prepareProgressBar(guild.client);
     for (const tx of unsent) {
       try {
         const nonce = createHash('sha256').update(tx.id).digest('hex').slice(0, 24);
-        await channel.send({ embeds: [buildSponsorEmbed(tx)], allowedMentions: { parse: [] }, nonce, enforceNonce: true });
+        await channel.send({ embeds: [buildSponsorEmbed(tx, progressEmojis)], allowedMentions: { parse: [] }, nonce, enforceNonce: true });
         tx.logSent = true;
         await this.save(guild, state);
       } catch (error) {
@@ -233,6 +296,58 @@ export class SponsorService {
     });
   }
 
+  // A full reset is deliberately an owner-only, confirmed action, not an
+  // automatic migration. Keep all past transactions for audit and restore.
+  async resetAll(guild, { id, actorId, confirmation, timestamp = Date.now() }) {
+    if (!this.isTargetGuild(guild) || actorId !== guild.ownerId || confirmation !== 'RESET ALL SPONSORS') {
+      throw new SponsorInputError('Only the server owner can reset all sponsor balances with the exact confirmation.');
+    }
+    return this.lock(guild, async () => {
+      const state = await this.state(guild);
+      const existing = state.transactions.find(tx => tx.id === id);
+      if (existing) return { ...existing };
+
+      // Fetch the full member list before writing. This lets us clear old
+      // manually assigned sponsor roles as well as roles backed by balances.
+      const members = await guild.members.fetch();
+      const holders = [...members.values()].filter(member =>
+        SPONSOR_TIERS.some(tier => member.roles.cache.has(tier.roleId)));
+      const tracked = Object.keys(state.balances);
+      const accountsReset = tracked.filter(userId => BigInt(state.balances[userId]) > 0n).length;
+      const totalRemoved = tracked.reduce((total, userId) => total + BigInt(state.balances[userId]), 0n);
+      const affected = new Set([...tracked, ...holders.map(member => member.id)]);
+      // Retain an exact per-member record of pre-reset balances in the ledger.
+      const reset = {
+        id, type: 'reset', actorId, timestamp, accountsReset, totalRemoved: totalRemoved.toString(),
+        roleHolders: holders.length, priorBalances: { ...state.balances },
+        roleStatus: 'Pending cleanup', logSent: false,
+      };
+      for (const userId of affected) {
+        state.balances[userId] = '0';
+        state.pendingRoles[userId] = members.has(userId) ? 'pending' : 'unavailable';
+      }
+      state.transactions.push(reset);
+      await this.save(guild, state);
+
+      try {
+        for (const userId of affected) {
+          const member = members.get(userId);
+          if (!member) continue;
+          const result = await this.syncRoles(guild, userId, '0', member);
+          if (result.success) delete state.pendingRoles[userId];
+          else state.pendingRoles[userId] = result.unavailable ? 'unavailable' : 'pending';
+        }
+        const pending = Object.keys(state.pendingRoles).length;
+        reset.roleStatus = pending ? `${pending} member(s) pending retry or rejoin` : 'All sponsor roles cleared';
+        await this.save(guild, state);
+        await this.flushLocked(guild, state);
+      } catch (error) {
+        this.logger.error('Sponsor balances reset; remaining cleanup will retry:', error);
+      }
+      return { ...reset };
+    });
+  }
+
   async reconcile(guild, all = false) {
     if (!this.isTargetGuild(guild)) return;
     return this.lock(guild, async () => {
@@ -262,6 +377,7 @@ export class SponsorService {
     let initial = true;
     const tick = async () => {
       try {
+        await this.prepareProgressBar(client);
         for (const guild of client.guilds.cache.values()) {
           if (guild.available && this.isTargetGuild(guild)) {
             await this.reconcile(guild, initial).catch(error => this.logger.error('Sponsor reconciliation failed:', error));

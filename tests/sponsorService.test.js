@@ -20,7 +20,7 @@ function mock() {
   const storage = new Map(), sent = [], actions = [];
   let denyLog = false, denyRoles = false, denyStorage = false, absent = false;
   const guild = {
-    id: 'test-guild', available: true,
+    id: 'test-guild', ownerId: staffId, available: true,
     client: { db: {
       async get(key) { return storage.has(key) ? structuredClone(storage.get(key)) : null; },
       async set(key, value) {
@@ -30,7 +30,9 @@ function mock() {
     } },
     channels: { cache: new Map(), async fetch(id) { return this.cache.get(id); } },
     roles: { cache: new Map(SPONSOR_TIERS.map(tier => [tier.roleId, { id: tier.roleId, editable: true }])), async fetch(id) { return this.cache.get(id); } },
-    members: { cache: new Map(), async fetch({ user }) {
+    members: { cache: new Map(), async fetch(options) {
+      if (!options) return this.cache;
+      const { user } = options;
       if (absent || !this.cache.has(user)) throw Object.assign(new Error('Unknown member'), { code: 10007 });
       return this.cache.get(user);
     } },
@@ -74,33 +76,34 @@ test('amount parsing supports K/M/B/T, uppercase, decimals and exact large balan
 
 test('at exact thresholds only the highest eligible tier is earned', () => {
   for (const [amount, expected] of [
-    ['24M', null], ['25M', role(0)], ['50M', role(1)], ['100M', role(2)],
-    ['500M', role(3)], ['1T', role(3)], ['2T', role(3)],
+    ['24M', null], ['25M', role(0)], ['100M', role(0)], ['100.5M', role(0)],
+    ['101M', role(1)], ['750M', role(1)], ['750.5M', role(1)], ['751M', role(2)],
+    ['3B', role(2)], ['3.05B', role(2)], ['3.1B', role(3)], ['1T', role(3)], ['2T', role(3)],
   ]) {
     assert.equal(getSponsorSummary({ [userId]: parseSponsorAmount(amount).toString() }, userId).tierId, expected);
   }
 });
 
-test('25M + 75M = 100M, removal demotes and below 25M removes all sponsor tiers', async () => {
+test('new price bands promote and demote at the exact new minimums', async () => {
   const m = mock();
   const service = new SponsorService(logger);
   let result = await service.change(m.guild, tx('1', 'add', '25M'));
   assert.equal(result.after, '25000000');
   assert.ok(m.member.roles.cache.has(role(0)));
-  assert.equal(result.progress, 50);
-  result = await service.change(m.guild, tx('2', 'add', '75M'));
-  assert.equal(result.after, '100000000');
+  assert.equal(result.progress, 0);
+  result = await service.change(m.guild, tx('2', 'add', '726M'));
+  assert.equal(result.after, '751000000');
   assert.ok(m.member.roles.cache.has(role(2)));
   assert.ok(!m.member.roles.cache.has(role(0)));
-  result = await service.change(m.guild, tx('3', 'remove', '50M'));
-  assert.equal(result.after, '50000000');
+  result = await service.change(m.guild, tx('3', 'remove', '650M'));
+  assert.equal(result.after, '101000000');
   assert.ok(m.member.roles.cache.has(role(1)));
   assert.ok(!m.member.roles.cache.has(role(2)));
-  await service.change(m.guild, tx('4', 'remove', '30M'));
+  await service.change(m.guild, tx('4', 'remove', '77M'));
   assert.ok(SPONSOR_TIERS.every(tier => !m.member.roles.cache.has(tier.roleId)));
   assert.ok(m.member.roles.cache.has(unrelated));
   assert.equal(m.sent.length, 4);
-  assert.equal(m.sent[0].embeds[0].color, 0xf1b928);
+  assert.equal(m.sent[0].embeds[0].color, 0xffbf00);
   assert.equal(m.sent[2].embeds[0].color, 0xed4245);
   assert.match(m.sent[2].embeds[0].title, /Removed/);
   assert.deepEqual(m.sent[0].allowedMentions, { parse: [] });
@@ -113,8 +116,8 @@ test('rank and progress use all positive cumulative balances and stable tie rank
   const summary = getSponsorSummary(state.balances, userId);
   assert.equal(summary.rank, 2);
   assert.equal(summary.sponsorCount, 2);
-  assert.equal(summary.remaining, '289400000');
-  assert.equal(summary.progress, 42);
+  assert.equal(summary.remaining, '540400000');
+  assert.equal(summary.progress, 16);
   applySponsorTransaction(state, tx('3', 'remove', '1B', anotherId));
   assert.equal(getSponsorSummary(state.balances, userId).sponsorCount, 1);
 });
@@ -158,14 +161,14 @@ test('both balance and unsent log persist through a bot restart', async () => {
 test('failed role assignments are retried and absence is reconciled on rejoin', async () => {
   const m = mock(), service = new SponsorService(logger);
   m.denyRoles(true);
-  let result = await service.change(m.guild, tx('1', 'add', '50M'));
+  let result = await service.change(m.guild, tx('1', 'add', '101M'));
   assert.match(result.roleStatus, /Pending/);
-  assert.equal(result.after, '50000000');
+  assert.equal(result.after, '101000000');
   m.denyRoles(false);
   await service.reconcile(m.guild);
   assert.ok(m.member.roles.cache.has(role(1)));
   m.absent(true);
-  result = await service.change(m.guild, tx('2', 'add', '50M'));
+  result = await service.change(m.guild, tx('2', 'add', '650M'));
   assert.match(result.roleStatus, /rejoin/);
   m.absent(false);
   await service.onMemberJoin(m.member);
@@ -186,13 +189,15 @@ test('sponsor panels include amount, prior total, rank, moderator, progress and 
   applySponsorTransaction(state, tx('1', 'add', '25M'));
   const op = applySponsorTransaction(state, tx('2', 'add', '75M'));
   const embed = buildSponsorEmbed(op);
-  const fields = Object.fromEntries(embed.fields.map(f => [f.name, f.value]));
-  assert.match(embed.description, /100,000,000/);
-  assert.match(fields['Previous balance'], /25,000,000/);
-  assert.match(fields['Amount added'], /75,000,000/);
-  assert.match(fields['Recorded by'], new RegExp(staffId));
-  assert.match(fields['Earned tier'], new RegExp(role(2)));
-  assert.match(fields.Rank, /#1 of 1/);
+  assert.match(embed.title, /Sponsor Info:/);
+  assert.match(embed.description, /Total Sponsored: \$100,000,000/);
+  assert.match(embed.description, /Previous Total:.*25,000,000/);
+  assert.match(embed.description, /Added.*75,000,000/);
+  assert.match(embed.description, new RegExp(staffId));
+  assert.match(embed.description, new RegExp('Current Tier:.*' + role(0)));
+  assert.match(embed.description, new RegExp('Next Tier:.*' + role(1)));
+  assert.match(embed.description, /Rank:.*#1 of 1/);
+  assert.ok(!embed.fields);
 });
 
 test('a strict database read error cannot reset existing balances', async () => {
@@ -203,4 +208,52 @@ test('a strict database read error cannot reset existing balances', async () => 
   delete m.guild.client.db.getDurable;
   assert.equal((await service.state(m.guild)).balances[userId], '75000000');
   assert.equal(m.sent.length, 1);
+});
+
+test('reconciliation replaces old tier with new tier and preserves saved balance', async () => {
+  const m = mock(), service = new SponsorService(logger);
+  await service.change(m.guild, tx('1', 'add', '100M'));
+  m.member.roles.cache.delete(role(0));
+  m.member.roles.cache.set(role(2), { id: role(2) });
+  await service.reconcile(m.guild, true);
+  assert.equal((await service.state(m.guild)).balances[userId], '100000000');
+  assert.ok(m.member.roles.cache.has(role(0)));
+  assert.ok(!m.member.roles.cache.has(role(2)));
+});
+
+test('full reset requires owner and exact confirmation; clears all four sponsor roles while retaining audit history', async () => {
+  const m = mock(), service = new SponsorService(logger);
+  await service.change(m.guild, tx('add', 'add', '751M'));
+  const outsider = { ...m.member, id: anotherId, roles: {
+    cache: new Map([[role(3), { id: role(3) }], [unrelated, { id: unrelated }]]),
+    async add(id) { this.cache.set(id, { id }); },
+    async remove(id) { this.cache.delete(id); },
+  } };
+  m.guild.members.cache.set(anotherId, outsider);
+  await assert.rejects(service.resetAll(m.guild, { id: 'reset', actorId: anotherId, confirmation: 'RESET ALL SPONSORS' }), SponsorInputError);
+  await assert.rejects(service.resetAll(m.guild, { id: 'reset', actorId: staffId, confirmation: 'yes' }), SponsorInputError);
+  assert.equal((await service.state(m.guild)).balances[userId], '751000000');
+  const result = await service.resetAll(m.guild, { id: 'reset', actorId: staffId, confirmation: 'RESET ALL SPONSORS' });
+  assert.equal(result.accountsReset, 1);
+  assert.equal(result.roleHolders, 2);
+  assert.equal(result.totalRemoved, '751000000');
+  const state = await service.state(m.guild);
+  assert.equal(state.balances[userId], '0');
+  assert.equal(state.balances[anotherId], '0');
+  assert.equal(state.transactions.length, 2);
+  assert.equal(state.transactions[1].priorBalances[userId], '751000000');
+  assert.ok(!m.member.roles.cache.has(role(2)));
+  assert.ok(!outsider.roles.cache.has(role(3)));
+  assert.ok(m.member.roles.cache.has(unrelated));
+  assert.ok(outsider.roles.cache.has(unrelated));
+  assert.match(m.sent[1].embeds[0].title, /Reset/);
+});
+
+test('an old queued log uses the new price bands and is displayed with a sponsor name', () => {
+  const state = empty();
+  const op = applySponsorTransaction(state, { ...tx('1', 'add', '100M'), sponsorName: 'ExampleSponsor' });
+  const embed = buildSponsorEmbed({ ...op, tierId: role(2), nextTierId: role(3), progress: 20 });
+  assert.equal(embed.title, '🏆 Sponsor Info: ExampleSponsor');
+  assert.match(embed.description, new RegExp('Current Tier:.*' + role(0)));
+  assert.match(embed.description, /\$1m more to reach/);
 });

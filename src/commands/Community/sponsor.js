@@ -17,7 +17,11 @@ export default {
       .setName('remove')
       .setDescription('Remove from a member’s total sponsored amount')
       .addUserOption(option => option.setName('user').setDescription('Member whose sponsorship is adjusted').setRequired(true))
-      .addStringOption(option => option.setName('amount').setDescription('Amount to deduct (25M, 1.5B, 1T, 500K)').setMaxLength(60).setRequired(true))),
+      .addStringOption(option => option.setName('amount').setDescription('Amount to deduct (25M, 1.5B, 1T, 500K)').setMaxLength(60).setRequired(true)))
+    .addSubcommand(sub => sub
+      .setName('reset')
+      .setDescription('OWNER ONLY: reset all sponsor balances and roles')
+      .addStringOption(option => option.setName('confirm').setDescription('Type RESET ALL SPONSORS to confirm').setRequired(true))),
 
   async execute(interaction) {
     if (!interaction.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
@@ -29,15 +33,25 @@ export default {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     try {
       const type = interaction.options.getSubcommand();
+      if (type === 'reset') {
+        const result = await sponsorService.resetAll(interaction.guild, {
+          id: interaction.id, actorId: interaction.user.id, confirmation: interaction.options.getString('confirm', true),
+        });
+        return interaction.editReply({
+          content: result.logSent ? '✅ Sponsor balances reset and logged.' : '✅ Sponsor balances reset. Log delivery is queued for retry.',
+          embeds: [buildSponsorEmbed(result, sponsorService.progressEmojis)], allowedMentions: { parse: [] },
+        });
+      }
       const target = interaction.options.getUser('user', true);
       if (target.bot) throw new SponsorInputError('Sponsorships can only be recorded for members, not bots.');
       const amount = parseSponsorAmount(interaction.options.getString('amount', true));
       const result = await sponsorService.change(interaction.guild, {
         id: interaction.id, type, userId: target.id, actorId: interaction.user.id, amount,
+        sponsorName: interaction.options.getMember('user')?.displayName || target.globalName || target.username,
       });
       await interaction.editReply({
         content: result.logSent ? '✅ Sponsorship recorded and logged.' : '✅ Sponsorship recorded. Log delivery is queued for retry.',
-        embeds: [buildSponsorEmbed(result)], allowedMentions: { parse: [] },
+        embeds: [buildSponsorEmbed(result, sponsorService.progressEmojis)], allowedMentions: { parse: [] },
       });
     } catch (error) {
       logger.error('Sponsor command failed:', error);
