@@ -8,6 +8,7 @@ import { ticketLifecycleLogger } from "../services/tickets/ticketLifecycleLogger
 import { warningAuditLogger } from "../services/moderation/warningAuditLogger.js";
 import { sponsorService } from "../services/sponsorService.js";
 import { allowedRoleService } from "../services/allowedRoleService.js";
+import { absenceService } from "../services/absenceService.js";
 
 export default {
   name: Events.ClientReady,
@@ -20,6 +21,7 @@ export default {
       warningAuditLogger.start(client);
       sponsorService.start(client);
       allowedRoleService.start(client);
+      absenceService.start(client);
       client.user.setPresence(config.bot.presence);
 
       startupLog(`Ready! Logged in as ${client.user.tag}`);
