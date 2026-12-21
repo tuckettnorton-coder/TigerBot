@@ -1,6 +1,17 @@
 import { PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
 import { getTicketFromChannel } from '../../services/ticketService.js';
+import { BUILDER_TICKET_STAFF_ROLE_ID } from '../../config/ticketTypes.js';
 import { ticketLifecycleLogger, TICKET_LIFECYCLE_REASON_PREFIX } from '../../services/tickets/ticketLifecycleLogger.js';
+
+export function canRenameTicket(member, channel, ticket) {
+  if (!member || !ticket) return false;
+  const isAdmin = member.permissions?.has(PermissionFlagsBits.Administrator);
+  const isStaffRole = member.roles?.cache?.has('1513634231480483991');
+  const isBuilderStaff = ['building_services', 'digging_services'].includes(ticket.typeId) &&
+    member.roles?.cache?.has(BUILDER_TICKET_STAFF_ROLE_ID);
+  const canManageChannels = channel.permissionsFor(member)?.has(PermissionFlagsBits.ManageChannels);
+  return Boolean(isAdmin || isStaffRole || isBuilderStaff || canManageChannels);
+}
 
 export default {
   data: new SlashCommandBuilder()
@@ -22,11 +33,8 @@ export default {
         return interaction.reply({ content: '❌ This channel is not a managed ticket.', ephemeral: true });
       }
 
-      const isAdmin = interaction.member.permissions?.has(PermissionFlagsBits.Administrator);
-      const isStaffRole = interaction.member.roles?.cache?.has('1513634231480483991');
-      const isStaff = interaction.channel.permissionsFor(interaction.member)?.has(PermissionFlagsBits.ManageChannels);
-      if (!isAdmin && !isStaff && !isStaffRole) {
-        return interaction.reply({ content: '❌ You need Manage Channels permission to rename tickets.', ephemeral: true });
+      if (!canRenameTicket(interaction.member, interaction.channel, ticket)) {
+        return interaction.reply({ content: '❌ Only the authorized ticket staff or members with Manage Channels can rename this ticket.', ephemeral: true });
       }
 
       const rawName = interaction.options.getString('name', true).trim();
