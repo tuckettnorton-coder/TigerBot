@@ -1,11 +1,11 @@
 import { ModalBuilder, ActionRowBuilder, TextInputBuilder, TextInputStyle, MessageFlags } from 'discord.js';
-import { loadBuildingPrices, persistBuildingPrices, postBuildingPrices } from '../../commands/Utility/building-update.js';
+import { loadBuildingPrices, persistBuildingPrices, postBuildingPrices, normalizeBuildingBuilderRule } from '../../commands/Utility/building-update.js';
 export function buildBuildingPriceModal(data = loadBuildingPrices()) {
   return new ModalBuilder().setCustomId('building_price_page').setTitle('Update Building Prices').addComponents(
     new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('prices').setLabel('Building Prices').setStyle(TextInputStyle.Paragraph).setRequired(true).setValue([`Under 200M: ${data.under200}`,`201M+: ${data.over200}`,`Farm days: ${data.farmMultiplierDays}`].join('\n')).setPlaceholder('Under 200M: 9M\n201M+: 7M\nFarm days: 3')),
     new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('notes').setLabel('Additional Notes').setStyle(TextInputStyle.Paragraph).setRequired(true).setValue(data.notes)),
     new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('refund').setLabel('Refund Policy').setStyle(TextInputStyle.Paragraph).setRequired(true).setValue(data.refundPolicy)),
-    new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('rules').setLabel('Rules').setStyle(TextInputStyle.Paragraph).setRequired(true).setValue(data.rules)),
+    new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('rules').setLabel('Rules').setStyle(TextInputStyle.Paragraph).setRequired(true).setValue(normalizeBuildingBuilderRule(data.rules))),
     new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('ticket').setLabel('Ticket / Buy Instruction').setStyle(TextInputStyle.Paragraph).setRequired(true).setValue(data.ticket)),
   );
 }

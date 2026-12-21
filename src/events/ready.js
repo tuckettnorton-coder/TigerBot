@@ -9,6 +9,7 @@ import { warningAuditLogger } from "../services/moderation/warningAuditLogger.js
 import { sponsorService } from "../services/sponsorService.js";
 import { allowedRoleService } from "../services/allowedRoleService.js";
 import { absenceService } from "../services/absenceService.js";
+import { migrateBuildingBuilderRole } from "../commands/Utility/building-update.js";
 
 export default {
   name: Events.ClientReady,
@@ -41,6 +42,12 @@ export default {
       startupLog(
         `Verification panel health: scanned ${verificationPanelSummary.scannedGuilds} guilds, healthy ${verificationPanelSummary.healthyPanels}, deleted ${verificationPanelSummary.deletedPanels}, missing channel ${verificationPanelSummary.missingChannels}, recovered ${verificationPanelSummary.recoveredIds}, errors ${verificationPanelSummary.errors}`
       );
+
+      try {
+        if (await migrateBuildingBuilderRole(client)) startupLog('Updated the Builder/Digger role in the Building Services post.');
+      } catch (error) {
+        logger.warn('Could not update the Builder/Digger role in the Building Services post:', error);
+      }
 
       // Level-role reconciliation was removed with the leveling feature. Do not call
       // reconcileLevelRoles here until a real service is restored.
