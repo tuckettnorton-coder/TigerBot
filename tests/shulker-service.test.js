@@ -26,7 +26,7 @@ test('Regear Service update supports changing the two per-box prices and refund 
   assert.ok(message.includes('a **15% fee** will be deducted'));
 });
 
-test('Regear Service grants and pings the additional role without modifying Support', () => {
+test('Regear Service keeps its dedicated ping in addition to the common ticket role', () => {
   const shulker = TICKET_TYPES.shulker_service;
   const support = TICKET_TYPES.support;
   const newRole = '1566201577403064360';
@@ -35,8 +35,10 @@ test('Regear Service grants and pings the additional role without modifying Supp
   assert.ok(shulker.welcomeMessage.includes(`<@&${newRole}>`));
   assert.ok(shulker.pingRoles.includes(newRole));
   assert.ok(support.pingRoles.every(role => shulker.pingRoles.includes(role)));
-  assert.ok(support.welcomeMessage.match(/<@&1536860897509900389>/));
-  assert.ok(support.welcomeMessage.match(/<@&1505252058591138004>/));
+  assert.deepEqual(support.pingRoles, ['1513634231480483991']);
+  assert.ok(support.welcomeMessage.includes('||<@&1513634231480483991>||'));
+  assert.deepEqual(support.accessRoles, ['1505252058591138004', '1536860897509900389']);
+  assert.deepEqual(shulker.accessRoles, support.accessRoles);
   assert.ok(!support.pingRoles.includes(newRole));
   assert.ok(!support.welcomeMessage.includes(`<@&${newRole}>`));
 });

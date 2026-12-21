@@ -30,20 +30,20 @@ export const TICKET_TYPES = {
     ],
   },
   buying_selling_spawners: {
-    label: 'Buying/Selling Spawners', emoji: '💸', description: 'Click this to buy or sell spawners', categoryName: 'Buyer/Sellar', pingRoles: ['1505252058591138004', 'Buyer/Seller'],
+    label: 'Buying/Selling Spawners', emoji: '💸', description: 'Click this to buy or sell spawners', categoryName: 'Buyer/Sellar', pingRoles: ['1513634231480483991'], accessRoles: ['1505252058591138004', 'Buyer/Seller'], welcomeMessage: '{user} Welcome a ||<@&1513634231480483991>|| will get to you shortly.',
     form: [{ id:'ign',label:'IGN',required:true,placeholder:'IGN' },{ id:'buy_or_sell',label:'Buy or Sell',required:true,placeholder:'Selected from dropdown' },{ id:'amount',label:'Amount (Minimum 3 Spawners)',required:true,placeholder:'Selected from dropdown' },{ id:'spawner_type',label:'What type of spawner?',required:true,placeholder:'Selected from dropdown' }],
   },
-  claim_giveaway: { label:'Claim Giveaway',emoji:'🎉',description:'Click this to claim Giveaway',categoryName:'Giveaway',pingRoles:['1505252058591138004','1536860897509900389'],welcomeMessage:'{user} Welcome a <@&1536860897509900389> <@&1505252058591138004> will get to you shortly.',form:[{id:'hosted_by',label:'Who hosted the giveaway?',required:true,placeholder:'Example: Tiger'},{id:'win_amount',label:'How much did you win?',required:true,placeholder:'Enter the amount you won'},{id:'win_ss',label:'Send a SS of the win in ticket',required:true,placeholder:'Yes/Ok'},{id:'ign',label:'IGN',required:true,placeholder:'IGN'}] },
+  claim_giveaway: { label:'Claim Giveaway',emoji:'🎉',description:'Click this to claim Giveaway',categoryName:'Giveaway',pingRoles: ['1513634231480483991'], accessRoles: ['1505252058591138004', '1536860897509900389'],welcomeMessage: '{user} Welcome a ||<@&1513634231480483991>|| will get to you shortly.',form:[{id:'hosted_by',label:'Who hosted the giveaway?',required:true,placeholder:'Example: Tiger'},{id:'win_amount',label:'How much did you win?',required:true,placeholder:'Enter the amount you won'},{id:'win_ss',label:'Send a SS of the win in ticket',required:true,placeholder:'Yes/Ok'},{id:'ign',label:'IGN',required:true,placeholder:'IGN'}] },
   report_staff: { label:'Report Staff',emoji:'⚠️',description:'Click this to Report Staff',categoryName:'Staff report',pingRoles:['Admin','Head | Manager'],welcomeMessage:'{user} Welcome a @Head | Manager @Admin will get to you shortly.',form:[{id:'which_staff',label:'What staff?',required:true,placeholder:'Enter your reason'},{id:'what_happened',label:'What happened',required:true,placeholder:'What happened'}] },
-  support: { label:'Support',emoji:'🆘',description:'Click this for Support',categoryName:'General support',pingRoles:['1505252058591138004','1536860897509900389'],welcomeMessage:'{user} Welcome a <@&1536860897509900389> <@&1505252058591138004> will get to you shortly.',form:[{id:'support_topic',label:'What do you need support with?',required:true,placeholder:'Enter your reason'},{id:'extra',label:'Anything extra?',required:true,placeholder:''}] },
+  support: { label:'Support',emoji:'🆘',description:'Click this for Support',categoryName:'General support',pingRoles: ['1513634231480483991'], accessRoles: ['1505252058591138004', '1536860897509900389'],welcomeMessage: '{user} Welcome a ||<@&1513634231480483991>|| will get to you shortly.',form:[{id:'support_topic',label:'What do you need support with?',required:true,placeholder:'Enter your reason'},{id:'extra',label:'Anything extra?',required:true,placeholder:''}] },
   shulker_service: {
     label: 'Regear Service',
     emoji: '📦',
     description: 'Order inventory/hotbar regear boxes',
     categoryName: 'Regear Service',
     categoryId: '1566191035934179439',
-    pingRoles: ['1505252058591138004', '1536860897509900389', '1566201577403064360'],
-    welcomeMessage: '{user} Welcome a <@&1536860897509900389> <@&1505252058591138004> <@&1566201577403064360> will get to you shortly.',
+    pingRoles: ['1513634231480483991', '1566201577403064360'], accessRoles: ['1505252058591138004', '1536860897509900389'],
+    welcomeMessage: '{user} Welcome a ||<@&1513634231480483991>|| <@&1566201577403064360> will get to you shortly.',
     form: [
       { id: 'inventory_amount', label: 'Inventory regear boxes (multiples of 27)', required: false },
       { id: 'hotbar_amount', label: 'Hotbar regear boxes (multiples of 27)', required: false },
@@ -71,16 +71,16 @@ export const TICKET_TYPES = {
     ],
   },
   middleman: {
-    label:'Middleman service',emoji:'🏦',description:'Click this for Middleman service',categoryName:'Middleman',pingRoles:['1505252058591138004','Buyer/Seller'],welcomeMessage:'{user} Welcome a @Buyer/Seller <@&1505252058591138004> will get to you shortly.',
+    label:'Middleman service',emoji:'🏦',description:'Click this for Middleman service',categoryName:'Middleman',pingRoles: ['1513634231480483991'], accessRoles: ['1505252058591138004', 'Buyer/Seller'],welcomeMessage: '{user} Welcome a ||<@&1513634231480483991>|| will get to you shortly.',
     form:[
       {id:'your_ign',label:'Your IGN',required:true,placeholder:'Your Minecraft username'},
       {id:'person_ign',label:"Person's IGN",required:true,placeholder:"Other person's Minecraft username"},
     ],
   },
   advertisement: {
-    label:'Advertisement',emoji:'💰',description:'Click this for Paid Advertisement services',categoryName:'Advertisement',pingRoles:['1505252058591138004','1536860897509900389','Mod'],welcomeMessage:'{user} Welcome a <@&1536860897509900389> <@&1505252058591138004> @Mod will get to you shortly.',
+    label:'Advertisement',emoji:'💰',description:'Click this for Paid Advertisement services',categoryName:'Advertisement',pingRoles: ['1513634231480483991'], accessRoles: ['1505252058591138004', '1536860897509900389', 'Mod'],welcomeMessage: '{user} Welcome a ||<@&1513634231480483991>|| will get to you shortly.',
     form:[],
   },
-  sponsor_giveaway: { label:'Sponsor a giveaway',emoji:'😽',description:'Click this for to Sponsor a giveaway',categoryName:'Sponsor a giveaway',pingRoles:['1505252058591138004'],welcomeMessage:'{user} Welcome a <@&1505252058591138004> will get to you shortly.',form:[{id:'sponsor_amount',label:'How much are you looking to sponsor?',required:true,placeholder:'Enter your Here'}] },
+  sponsor_giveaway: { label:'Sponsor a giveaway',emoji:'😽',description:'Click this for to Sponsor a giveaway',categoryName:'Sponsor a giveaway',pingRoles: ['1513634231480483991'], accessRoles: ['1505252058591138004'],welcomeMessage: '{user} Welcome a ||<@&1513634231480483991>|| will get to you shortly.',form:[{id:'sponsor_amount',label:'How much are you looking to sponsor?',required:true,placeholder:'Enter your Here'}] },
 };
 export const TICKET_BY_ID = TICKET_TYPES;
