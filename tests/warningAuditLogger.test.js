@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { resetGuildWarningsOnce } from '../src/services/moderation/warningReset.js';
 import {
   WARNING_LOG_CHANNEL_ID, WarningAuditLogger, toWarningAuditEvent, buildWarningAuditEmbed,
 } from '../src/services/moderation/warningAuditLogger.js';
@@ -89,4 +90,30 @@ test('long reason fits Discord embed limit', () => {
   const embed = buildWarningAuditEmbed(toWarningAuditEvent(event({ reason: 'a'.repeat(6000) }), 1));
   assert.ok(embed.description.length <= 4096);
   assert.ok(embed.description.endsWith('…'));
+});
+
+
+test('Automatic filter events never generate a warning audit post', () => {
+  const e = event();
+  e.metadata.automatic = true;
+  assert.equal(toWarningAuditEvent(e, 11), null);
+});
+
+test('A warning reset discards pre-reset queued notifications but retains new manual warning logs', async () => {
+  const m = mock();
+  const service = new WarningAuditLogger(logger);
+  m.setFailure(true);
+  await service.record(m.guild, event(), 12);
+  await service.flush(m.guild);
+  await resetGuildWarningsOnce(m.guild.client.db, m.guild.id, () => timestamp + 1);
+  m.setFailure(false);
+  await service.flush(m.guild);
+  assert.equal(m.sent.length, 0);
+  const manual = event();
+  manual.metadata.warningId = 124;
+  manual.metadata.timestamp = timestamp + 2;
+  await service.record(m.guild, manual, 13);
+  await service.flush(m.guild);
+  assert.equal(m.sent.length, 1);
+  assert.match(m.sent[0].embeds[0].footer.text, /Case #13/);
 });

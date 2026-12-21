@@ -9,8 +9,6 @@ import { getGuildConfig } from '../services/config/guildConfig.js';
 import { getCommandPrefix, getBotMessage, isBotOwner, isCommandCategoryEnabled, isMaintenanceMode } from '../config/bot.js';
 import { enforceAbuseProtection, formatCooldownDuration } from '../utils/abuseProtection.js';
 import { createEmbed } from '../utils/embeds.js';
-import { WarningService } from '../services/moderation/warningService.js';
-import { logModerationAction } from '../utils/moderation.js';
 import { isCommandEnabled } from '../services/commandAccessService.js';
 import {
   getCountingGameConfig,
@@ -211,7 +209,7 @@ async function handleBumpOnlyChannel(message) {
   return true;
 }
 
-async function handleMarketingFilter(message, client) {
+export async function handleMarketingFilter(message) {
   const matchedWord = findMarketingWord(message.content);
   const duplicateCharacter = findDuplicateCharacter(message);
   const isDuplicateCharacterViolation =
@@ -249,54 +247,14 @@ async function handleMarketingFilter(message, client) {
           : isMessageTooLong
             ? 'Message character limit exceeded: ' + MAX_MESSAGE_CHARACTER_COUNT + ' characters'
             : 'Marketing word detected: "' + detectedWord + '"';
-  const moderatorId = client.user?.id || 'TigerBot';
-
   const deleted = await message.delete().then(() => true).catch(error => {
     logger.error('Marketing filter could not delete message:', error);
     return false;
   });
 
-  let warningResult = null;
-  try {
-    warningResult = await WarningService.addWarning({
-      guildId: message.guild.id,
-      userId: message.author.id,
-      moderatorId,
-      reason,
-      timestamp: Date.now(),
-    });
-  } catch (error) {
-    logger.error('Marketing filter could not create warning:', error);
-  }
-
-  try {
-    await logModerationAction({
-      client,
-      guild: message.guild,
-      event: {
-        action: 'User Warned',
-        target: message.author.tag + ' (' + message.author.id + ')',
-        executor: (client.user?.tag || 'TigerBot') + ' (' + moderatorId + ')',
-        reason,
-        metadata: {
-          userId: message.author.id, moderatorId,
-          totalWarns: warningResult?.totalCount ?? null,
-          warningNumber: warningResult?.totalCount ?? null,
-          warningId: warningResult?.id ?? null,
-          automatic: true, matchedMarketingWord: matchedWord || null, duplicateCharacter: duplicateCharacter || null, channelId: message.channelId,
-          messageCharacterCount: String(message.content || '').length,
-          blockedMention: blockedMention || null,
-          blockedLink: blockedLink || null,
-        },
-      },
-    });
-  } catch (error) {
-    logger.error('Marketing filter could not log moderation action:', error);
-  }
-
   try {
     const warningMessage = await message.channel.send({
-      content: '<@' + message.author.id + '> Sorry, **' + (isDuplicateCharacterViolation ? 'the same character was repeated too many times' : isMentionViolation ? 'that mention is not allowed here' : isLinkViolation ? 'links are not allowed here' : isMessageTooLong ? 'your message is too long' : '"' + detectedWord + '"') + '** is not allowed here. Your message has been deleted and you have received a warning.',
+      content: '<@' + message.author.id + '> Sorry, **' + (isDuplicateCharacterViolation ? 'the same character was repeated too many times' : isMentionViolation ? 'that mention is not allowed here' : isLinkViolation ? 'links are not allowed here' : isMessageTooLong ? 'your message is too long' : '"' + detectedWord + '"') + '** is not allowed here. Your message has been deleted.',
       allowedMentions: { users: [message.author.id] },
     });
     setTimeout(() => {
@@ -321,7 +279,7 @@ export default {
       const bumpOnlyFiltered = await handleBumpOnlyChannel(message);
       if (bumpOnlyFiltered) return;
 
-      const marketingFiltered = await handleMarketingFilter(message, client);
+      const marketingFiltered = await handleMarketingFilter(message);
       if (marketingFiltered) return;
 
       const repeated = await handleRepeatMessage(message, client);

@@ -3,6 +3,8 @@ import { createEmbed, errorEmbed, successEmbed, infoEmbed, warningEmbed } from '
 import { logModerationAction } from '../../utils/moderation.js';
 import { sendPunishmentNotice } from '../../utils/punishmentNotice.js';
 import { logger } from '../../utils/logger.js';
+import { resetGuildWarningsOnce } from '../../services/moderation/warningReset.js';
+import { WARNING_LOG_CHANNEL_ID } from '../../services/moderation/warningAuditLogger.js';
 import { WarningService } from '../../services/moderation/warningService.js';
 import { ModerationService } from '../../services/moderation/moderationService.js';
 import { TitanBotError, ErrorTypes } from '../../utils/errorHandler.js';
@@ -71,6 +73,10 @@ export default {
 
         ModerationService.assertModerationHierarchy(interaction.member, member, 'warn');
 
+        // Also ensure the one-time reset has finished if /warn is invoked while startup is running.
+        if (interaction.guild.channels.cache.has(WARNING_LOG_CHANNEL_ID)) {
+            await resetGuildWarningsOnce(client.db, guildId);
+        }
         const timestamp = Date.now();
         const { id, totalCount } = await WarningService.addWarning({
             guildId,

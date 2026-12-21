@@ -5,7 +5,8 @@ import { reconcileTicketPanels, reconcileVerificationPanels } from "../services/
 import { initRiffyAfterReady } from "../services/music/riffySetup.js";
 import { moderationAuditLogger } from "./guildAuditLogEntryCreate.js";
 import { ticketLifecycleLogger } from "../services/tickets/ticketLifecycleLogger.js";
-import { warningAuditLogger } from "../services/moderation/warningAuditLogger.js";
+import { warningAuditLogger, WARNING_LOG_CHANNEL_ID } from "../services/moderation/warningAuditLogger.js";
+import { resetGuildWarningsOnce } from "../services/moderation/warningReset.js";
 import { sponsorService } from "../services/sponsorService.js";
 import { allowedRoleService } from "../services/allowedRoleService.js";
 import { absenceService } from "../services/absenceService.js";
@@ -19,6 +20,16 @@ export default {
     try {
       moderationAuditLogger.start(client);
       ticketLifecycleLogger.start(client);
+      // One-time reset only for Tiger Market, identified by its dedicated warning log channel.
+      try {
+        const warningChannel = await client.channels.fetch(WARNING_LOG_CHANNEL_ID).catch(() => null);
+        if (warningChannel?.guildId) {
+          const result = await resetGuildWarningsOnce(client.db, warningChannel.guildId);
+          if (result.reset) startupLog('Tiger Market active warnings reset. Historical moderation cases retained.');
+        }
+      } catch (error) {
+        logger.error('Could not reset Tiger Market warnings:', error);
+      }
       warningAuditLogger.start(client);
       sponsorService.start(client);
       allowedRoleService.start(client);

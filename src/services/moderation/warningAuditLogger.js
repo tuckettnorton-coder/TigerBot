@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { getWarningResetCutoff } from './warningReset.js';
 
 export const WARNING_LOG_CHANNEL_ID = '1584352463417512147';
 
@@ -8,7 +9,7 @@ function userLabel(id) {
 
 export function toWarningAuditEvent(event, caseId) {
   // Viewing, deleting or clearing warnings is not a new punishment.
-  if (event.action !== 'User Warned') return null;
+  if (event.action !== 'User Warned' || event.metadata?.automatic === true) return null;
   const metadata = event.metadata || {};
   const userId = metadata.userId || event.target?.match(/\((\d+)\)$/)?.[1];
   const moderatorId = metadata.moderatorId || event.executor?.match(/\((\d+)\)$/)?.[1];
@@ -92,6 +93,16 @@ export class WarningAuditLogger {
     if (!this.isTargetGuild(guild)) return;
     await this.queue(guild, async () => {
       const state = await this.state(guild);
+      if (!state.pending.length) return;
+      // Never deliver a queued warning from before the one-time reset.
+      const cutoff = await getWarningResetCutoff(guild.client.db, guild.id);
+      if (cutoff !== null) {
+        const remaining = state.pending.filter(warning => Number(warning.timestamp) >= cutoff);
+        if (remaining.length !== state.pending.length) {
+          state.pending = remaining;
+          await guild.client.db.set(this.key(guild), state);
+        }
+      }
       if (!state.pending.length) return;
       const channel = guild.channels.cache.get(WARNING_LOG_CHANNEL_ID);
       if (!channel?.isTextBased() || typeof channel.send !== 'function' || channel.guildId !== guild.id) {

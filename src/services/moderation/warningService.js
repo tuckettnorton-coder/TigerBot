@@ -1,6 +1,7 @@
 // warningService.js
 
 import { db, getFromDb, setInDb, getWarningsKey, getWarningsPrefix } from '../../utils/database.js';
+import { getWarningResetCutoff, isActiveWarning } from './warningReset.js';
 import { logger } from '../../utils/logger.js';
 import { createError, ErrorTypes, wrapServiceClassMethods } from '../../utils/errorHandler.js';
 
@@ -43,10 +44,11 @@ class WarningService {
     }
 
     logger.info(`Warning added: ${userId} in ${guildId} by ${moderatorId}`);
+    const cutoff = await getWarningResetCutoff(db, guildId);
 
     return {
       id: warning.id,
-      totalCount: warnings.filter(item => item && item.status !== 'deleted').length
+      totalCount: warnings.filter(item => isActiveWarning(item, cutoff)).length
     };
   }
 
@@ -54,8 +56,9 @@ class WarningService {
     const key = getWarningsKey(guildId, userId);
     const warnings = await getFromDb(key, []);
 
+    const cutoff = await getWarningResetCutoff(db, guildId);
     return Array.isArray(warnings)
-      ? warnings.filter(w => w && w.status !== 'deleted')
+      ? warnings.filter(w => isActiveWarning(w, cutoff))
       : [];
   }
 
@@ -68,7 +71,8 @@ class WarningService {
     const key = getWarningsKey(guildId, userId);
     const warnings = await getFromDb(key, []);
 
-    const index = warnings.findIndex(w => w.id === warningId);
+    const cutoff = await getWarningResetCutoff(db, guildId);
+    const index = warnings.findIndex(w => w?.id === warningId && isActiveWarning(w, cutoff));
     if (index === -1) {
       throw createError(
         'Warning not found',
@@ -88,7 +92,8 @@ class WarningService {
   static async clearWarnings(guildId, userId) {
     const key = getWarningsKey(guildId, userId);
     const warnings = await getFromDb(key, []);
-    const count = warnings.length;
+    const cutoff = await getWarningResetCutoff(db, guildId);
+    const count = Array.isArray(warnings) ? warnings.filter(w => isActiveWarning(w, cutoff)).length : 0;
 
     await setInDb(key, []);
 
@@ -99,6 +104,7 @@ class WarningService {
   static async getGuildWarnings(guildId, filters = {}) {
     const { moderatorId, limit = 100 } = filters;
     const prefix = getWarningsPrefix(guildId);
+    const cutoff = await getWarningResetCutoff(db, guildId);
 
     const keys = await db.list(prefix);
     const allWarnings = [];
@@ -108,7 +114,7 @@ class WarningService {
       if (!Array.isArray(warnings)) continue;
 
       for (const warning of warnings) {
-        if (!warning || warning.status === 'deleted') continue;
+        if (!isActiveWarning(warning, cutoff)) continue;
         if (moderatorId && warning.moderatorId !== moderatorId) continue;
         allWarnings.push(warning);
       }
