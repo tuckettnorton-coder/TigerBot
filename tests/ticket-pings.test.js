@@ -28,11 +28,13 @@ for (const [id, accessRoles] of Object.entries(expectedAccess)) {
   });
 }
 
-test('Building and Digging retain their original roles and welcome messages', () => {
+test('Building and Digging ping only the Builder/Digger role and retain staff access', () => {
+  const builder = '1584402962455724052';
   for (const id of ['building_services', 'digging_services']) {
     const ticket = TICKET_TYPES[id];
-    assert.deepEqual(ticket.pingRoles, [oldStaff, '1536861272610709534', oldSupport, '1517213500655796265']);
-    assert.equal(ticket.welcomeMessage, '{user} Welcome a <@&1517213500655796265> <@&1536861272610709534> will get to you shortly.');
+    assert.deepEqual(ticket.pingRoles, [builder]);
+    assert.deepEqual(ticket.accessRoles, [oldStaff, '1536861272610709534', oldSupport, '1517213500655796265']);
+    assert.equal(ticket.welcomeMessage, `{user} Welcome a ||<@&${builder}>|| will get to you shortly.`);
   }
 });
 
