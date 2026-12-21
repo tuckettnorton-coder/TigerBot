@@ -11,14 +11,11 @@ export const APP_CONFIG = {
     "label": "Staff",
     "prefix": "STAFF",
     "questions": [
-      "What is your Discord username?",
-      "What is your Minecraft IGN?",
+      "What are your Discord username and Minecraft IGN? Please use the format: Discord: [username] | Minecraft: [IGN].",
       "How old are you?",
-      "What is your time zone?",
-      "How active can you be each day?",
+      "What is your time zone, and how much time can you dedicate to being active each day?",
       "What previous staff or management experience do you have? Include server links, positions, and member counts.",
-      "Why do you want to become staff at Tiger Market?",
-      "What makes you a better candidate than other applicants?",
+      "Why do you want to join the Tiger Market staff team, and what sets you apart from other applicants?",
       "How would you contribute to the growth of our community?",
       "How mature would you consider yourself on a scale of 1–10, and why?",
       "How would you handle an argument between two members?",
@@ -85,7 +82,10 @@ export async function recordAnswer(client,a,text,message){
   const attachments=Array.from(message?.attachments?.values()||[],f=>({id:f.id,name:f.name,channelId:message.channelId,messageId:message.id}));
   if(!q||(!answer&&!attachments.length))return;
   a.answers.push({question:q,answer:answer||'File attachment(s) only',attachments});
-  if(answer&&(/^What is your Minecraft IGN/i.test(q)||/^What is your Minecraft username/i.test(q)))a.minecraftIgn=answer;
+  if(answer&&/^What are your Discord username and Minecraft IGN\?/i.test(q)){
+    const ign=answer.match(/\b(?:Minecraft(?:\s+(?:IGN|username))?|IGN)\s*:\s*([A-Za-z0-9_]{3,16})\b/i);
+    if(ign)a.minecraftIgn=ign[1];
+  }else if(answer&&(/^What is your Minecraft IGN/i.test(q)||/^What is your Minecraft username/i.test(q)))a.minecraftIgn=answer;
   a.currentQuestion++;
   if(a.currentQuestion>=questions.length){a.status='completed';await saveApplication(client,a);return sendCompletion(client,a)}
   await saveApplication(client,a);await sendQuestion(client,a)
