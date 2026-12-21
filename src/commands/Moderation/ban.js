@@ -1,6 +1,6 @@
 import { SlashCommandBuilder } from 'discord.js';
-import { successEmbed } from '../../utils/embeds.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { PRIVATE_MODERATION_REPLY, confirmModerationAction } from '../../utils/moderationConfirmation.js';
 import { ModerationService } from '../../services/moderation/moderationService.js';
 import { TitanBotError, ErrorTypes } from '../../utils/errorHandler.js';
 
@@ -50,9 +50,9 @@ export default {
             );
         }
 
-        if (!await InteractionHelper.safeDefer(interaction)) return;
+        if (!await InteractionHelper.safeDefer(interaction, PRIVATE_MODERATION_REPLY)) return;
 
-        const result = await ModerationService.banUser({
+        await ModerationService.banUser({
             guild: interaction.guild,
             user,
             moderator: interaction.member,
@@ -61,13 +61,6 @@ export default {
 
         await ModerationService.recordWeeklyAction(interaction.guildId, interaction.user.id, 'ban');
 
-        await InteractionHelper.universalReply(interaction, {
-            embeds: [
-                successEmbed(
-                    `🚫 **Banned** ${user.tag}`,
-                    `**Reason:** ${reason}\n**Case ID:** #${result.caseId}\n**DM notification:** ${result.dmStatus}`,
-                ),
-            ],
-        });
+        await confirmModerationAction(interaction, 'Member banned.');
     },
 };

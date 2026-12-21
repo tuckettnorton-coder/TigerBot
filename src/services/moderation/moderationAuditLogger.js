@@ -56,7 +56,7 @@ function durationText(ms) {
 }
 
 function mention(id) {
-  return id ? `<@${id}> (\`${id}\`)` : 'Unknown (not supplied by Discord)';
+  return id ? `<@${id}> (\`${id}\`)` : 'Unknown';
 }
 
 function timeLabel(ms) {
@@ -77,20 +77,17 @@ export function buildModerationEmbed(entry, botId, executor = entry.executor) {
   const viaBot = ownBot || executor?.bot === true;
   const fields = [
     { name: 'User', value: mention(targetId), inline: true },
-    { name: 'Moderator / executor', value: match ? mention(match[1]) : mention(executorId), inline: true },
-    { name: 'Source', value: match ? `TigerBot command via ${mention(executorId)}` :
-      viaBot ? `Bot action via ${mention(executorId)} (original moderator not verified)` :
-      'Discord audit log', inline: false },
+    { name: 'Moderator / executor', value: match ? mention(match[1]) : viaBot ? `${mention(executorId)} • moderator unverified` : mention(executorId), inline: true },
     { name: 'Reason', value: reason.slice(0, 1024), inline: false },
     { name: 'Duration', value: action.type === 'timeout' ? durationText(action.endsAt - at) :
-      action.type === 'ban' ? 'Until unbanned (no scheduled end in Discord audit log)' :
-      'Immediate removal (no timed duration)', inline: true },
+      action.type === 'ban' ? 'Until unbanned' :
+      'Immediate', inline: true },
     { name: 'Action time', value: timeLabel(at), inline: true },
   ];
   if (action.endsAt) fields.push({ name: 'Timeout ends', value: timeLabel(action.endsAt), inline: false });
 
   return { title: action.title, color: action.color, fields,
-    timestamp: new Date(at).toISOString(), footer: { text: `Audit log ID: ${entry.id}` } };
+    timestamp: new Date(at).toISOString(), footer: { text: `TigerBot • Audit ID: ${entry.id}` } };
 }
 
 export class ModerationAuditLogger {

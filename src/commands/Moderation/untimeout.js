@@ -1,9 +1,9 @@
 import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
-import { successEmbed } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
 import { ModerationService } from '../../services/moderation/moderationService.js';
 import { TitanBotError, ErrorTypes } from '../../utils/errorHandler.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { PRIVATE_MODERATION_REPLY, confirmModerationAction } from '../../utils/moderationConfirmation.js';
 
 export default {
     data: new SlashCommandBuilder()
@@ -19,7 +19,7 @@ export default {
     category: "moderation",
 
     async execute(interaction, config, client) {
-        const deferSuccess = await InteractionHelper.safeDefer(interaction);
+        const deferSuccess = await InteractionHelper.safeDefer(interaction, PRIVATE_MODERATION_REPLY);
         if (!deferSuccess) {
             logger.warn(`Untimeout interaction defer failed`, {
                 userId: interaction.user.id,
@@ -55,12 +55,6 @@ export default {
             moderator: interaction.member,
         });
 
-        await InteractionHelper.safeEditReply(interaction, {
-            embeds: [
-                successEmbed(
-                    `🔓 **Removed timeout** from ${targetUser.tag}`,
-                ),
-            ],
-        });
+        await confirmModerationAction(interaction, 'Timeout removed.');
     },
 };

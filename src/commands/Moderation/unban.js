@@ -1,9 +1,9 @@
 import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
-import { successEmbed } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
 import { ModerationService } from '../../services/moderation/moderationService.js';
 import { replyUserError, ErrorTypes } from '../../utils/errorHandler.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { PRIVATE_MODERATION_REPLY, confirmModerationAction } from '../../utils/moderationConfirmation.js';
 
 export default {
     data: new SlashCommandBuilder()
@@ -24,7 +24,7 @@ export default {
     category: "moderation",
 
     async execute(interaction, config, client) {
-        const deferSuccess = await InteractionHelper.safeDefer(interaction);
+        const deferSuccess = await InteractionHelper.safeDefer(interaction, PRIVATE_MODERATION_REPLY);
         if (!deferSuccess) {
             logger.warn(`Unban interaction defer failed`, {
                 userId: interaction.user.id,
@@ -54,20 +54,13 @@ export default {
 
         const reason = interaction.options.getString("reason") || "No reason provided";
 
-        const result = await ModerationService.unbanUser({
+        await ModerationService.unbanUser({
             guild: interaction.guild,
             user: targetUser,
             moderator: interaction.member,
             reason,
         });
 
-        await InteractionHelper.safeEditReply(interaction, {
-            embeds: [
-                successEmbed(
-                    "✅ User Unbanned",
-                    `Successfully unbanned **${targetUser.tag}** from the server.\n\n**Reason:** ${reason}\n**Case ID:** #${result.caseId}`,
-                ),
-            ],
-        });
+        await confirmModerationAction(interaction, 'Member unbanned.');
     },
 };

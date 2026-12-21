@@ -1,8 +1,8 @@
 import { SlashCommandBuilder } from 'discord.js';
-import { successEmbed } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
 import { TitanBotError, ErrorTypes } from '../../utils/errorHandler.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { PRIVATE_MODERATION_REPLY, confirmModerationAction } from '../../utils/moderationConfirmation.js';
 import { ModerationService } from '../../services/moderation/moderationService.js';
 
 const durationChoices = [
@@ -41,7 +41,7 @@ export default {
     async execute(interaction, config, client) {
         await ModerationService.assertModerationCommandAccess(interaction.member);
 
-        const deferSuccess = await InteractionHelper.safeDefer(interaction);
+        const deferSuccess = await InteractionHelper.safeDefer(interaction, PRIVATE_MODERATION_REPLY);
         if (!deferSuccess) {
             logger.warn(`Timeout interaction defer failed`, {
                 userId: interaction.user.id,
@@ -88,7 +88,7 @@ export default {
         }
 
         const durationMs = durationMinutes * 60 * 1000;
-        const result = await ModerationService.timeoutUser({
+        await ModerationService.timeoutUser({
             guild: interaction.guild,
             member,
             moderator: interaction.member,
@@ -96,17 +96,6 @@ export default {
             reason,
         });
 
-        const durationDisplay =
-            durationChoices.find((c) => c.value === durationMinutes)
-                ?.name || `${durationMinutes} minutes`;
-
-        await InteractionHelper.safeEditReply(interaction, {
-            embeds: [
-                successEmbed(
-                    `⏳ **Timed out** ${targetUser.tag} for ${durationDisplay}.`,
-                    `**Reason:** ${reason}\n**Case ID:** #${result.caseId}\n**DM notification:** ${result.dmStatus}`,
-                ),
-            ],
-        });
+        await confirmModerationAction(interaction, 'Member timed out.');
     },
 };

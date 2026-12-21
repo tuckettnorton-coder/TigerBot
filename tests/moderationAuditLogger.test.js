@@ -71,7 +71,9 @@ test('TigerBot records actual moderator, but never trusts another bot marker', (
   assert.equal(field(own, 'Reason'), 'Bad behavior');
   const other = buildModerationEmbed(audit(20, { executorId: externalBot, executor: { id: externalBot, bot: true }, reason }), bot);
   assert.match(field(other, 'Moderator / executor'), new RegExp(externalBot));
-  assert.match(field(other, 'Source'), /original moderator not verified/);
+  assert.equal(field(other, 'Source'), undefined);
+  assert.match(field(other, 'Moderator / executor'), /moderator unverified/);
+  assert.equal(field(own, 'Source'), undefined);
   assert.equal(field(other, 'Reason'), reason);
   assert.ok(moderatorAuditReason(human, 'X'.repeat(1000)).length <= 512);
 });
@@ -119,4 +121,18 @@ test('reconciliation paginates across more than 100 audit entries', async () => 
   m.setEntries(Array.from({ length: 105 }, () => audit(20)));
   await new ModerationAuditLogger(logger, at - 1000).reconcile(m.guild);
   assert.equal(m.sent.length, 105);
+});
+
+test('dedicated ban, kick and timeout panels omit Source and keep concise duration and audit identifiers', () => {
+  const entries = [audit(22), audit(20), audit(24, { changes: [{ key: 'communication_disabled_until', new: new Date(at + 60000).toISOString() }] })];
+  const embeds = entries.map(entry => buildModerationEmbed(entry, bot));
+  assert.deepEqual(embeds.map(embed => field(embed, 'Duration')), ['Until unbanned', 'Immediate', '1m']);
+  for (const embed of embeds) {
+    assert.equal(field(embed, 'Source'), undefined);
+    assert.ok(field(embed, 'User'));
+    assert.ok(field(embed, 'Moderator / executor'));
+    assert.ok(field(embed, 'Reason'));
+    assert.ok(field(embed, 'Action time'));
+    assert.match(embed.footer.text, /Audit ID:/);
+  }
 });

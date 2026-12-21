@@ -1,6 +1,6 @@
 import { SlashCommandBuilder } from 'discord.js';
-import { successEmbed } from '../../utils/embeds.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { PRIVATE_MODERATION_REPLY, confirmModerationAction } from '../../utils/moderationConfirmation.js';
 import { ModerationService } from '../../services/moderation/moderationService.js';
 import { TitanBotError, ErrorTypes } from '../../utils/errorHandler.js';
 
@@ -61,9 +61,9 @@ export default {
             );
         }
 
-        if (!await InteractionHelper.safeDefer(interaction)) return;
+        if (!await InteractionHelper.safeDefer(interaction, PRIVATE_MODERATION_REPLY)) return;
 
-        const result = await ModerationService.kickUser({
+        await ModerationService.kickUser({
             guild: interaction.guild,
             member,
             moderator: interaction.member,
@@ -72,13 +72,6 @@ export default {
 
         await ModerationService.recordWeeklyAction(interaction.guildId, interaction.user.id, 'kick');
 
-        await InteractionHelper.universalReply(interaction, {
-            embeds: [
-                successEmbed(
-                    `👢 **Kicked** ${targetUser.tag}`,
-                    `**Reason:** ${reason}\n**Case ID:** #${result.caseId}\n**DM notification:** ${result.dmStatus}`,
-                ),
-            ],
-        });
+        await confirmModerationAction(interaction, 'Member kicked.');
     },
 };

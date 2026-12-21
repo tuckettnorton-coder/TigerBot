@@ -39,7 +39,7 @@ export function buildWarningAuditEmbed(warning) {
       { name: 'DM notification', value: warning.dmStatus, inline: true },
       { name: 'Action time', value: `<t:${sec}:F> (<t:${sec}:R>)`, inline: false },
     ],
-    footer: { text: `TigerBot moderation • Case #${warning.caseId}${warning.warningId === null ? '' : ` • Warning ID: ${warning.warningId}`}` },
+    footer: { text: `TigerBot • Case #${warning.caseId}${warning.warningId === null ? '' : ` • Warning ID: ${warning.warningId}`}` },
     timestamp: new Date(warning.timestamp).toISOString(),
   };
 }

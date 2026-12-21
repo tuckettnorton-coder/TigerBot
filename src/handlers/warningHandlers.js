@@ -1,5 +1,5 @@
-import { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, MessageFlags } from 'discord.js';
-import { successEmbed } from '../utils/embeds.js';
+import { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } from 'discord.js';
+import { PRIVATE_MODERATION_REPLY, confirmModerationAction } from '../utils/moderationConfirmation.js';
 import { WarningService } from '../services/moderation/warningService.js';
 import { InteractionHelper } from '../utils/interactionHelper.js';
 import { logger } from '../utils/logger.js';
@@ -90,7 +90,7 @@ async function warningDeleteModalHandler(interaction, client) {
       return await replyUserError(interaction, { type: ErrorTypes.VALIDATION, message: 'Please enter a valid warning number (e.g., 1, 2, 3).' });
     }
 
-    const deferSuccess = await InteractionHelper.safeDefer(interaction);
+    const deferSuccess = await InteractionHelper.safeDefer(interaction, PRIVATE_MODERATION_REPLY);
     if (!deferSuccess) return;
 
     const guildId = interaction.guildId;
@@ -103,18 +103,13 @@ async function warningDeleteModalHandler(interaction, client) {
     const warningToDelete = warnings[warningNumber - 1];
     await WarningService.removeWarning(guildId, targetUserId, warningToDelete.id);
 
-    const targetUser = await client.users.fetch(targetUserId).catch(() => null);
-    const targetName = targetUser ? targetUser.username : 'the user';
-
     logger.info(`[MODERATION] Warning deleted for ${targetUserId} in ${guildId} by ${interaction.user.id}`, {
       warningId: warningToDelete.id,
       reason: warningToDelete.reason,
       warningNumber
     });
 
-    await interaction.editReply({
-      embeds: [successEmbed('✅ Warning Deleted', `Warning #${warningNumber} for **${targetName}** has been deleted.\n\n**Reason was:** ${warningToDelete.reason.substring(0, 100)}`)]
-    });
+    await confirmModerationAction(interaction, 'Warning deleted.');
   } catch (error) {
     logger.error('Warning delete modal handler error:', error);
     await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'Failed to delete warning.' });
@@ -135,19 +130,14 @@ async function warningClearConfirmModalHandler(interaction, client) {
       return await replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'You must type "DELETE" exactly to confirm clearing all warnings.' });
     }
 
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    if (!await InteractionHelper.safeDefer(interaction, PRIVATE_MODERATION_REPLY)) return;
 
     const guildId = interaction.guildId;
     const { count } = await WarningService.clearWarnings(guildId, targetUserId);
 
-    const targetUser = await client.users.fetch(targetUserId).catch(() => null);
-    const targetName = targetUser ? targetUser.username : 'the user';
-
     logger.info(`[MODERATION] All warnings cleared for ${targetUserId} in ${guildId} by ${interaction.user.id}`);
 
-    await interaction.editReply({
-      embeds: [successEmbed('✅ Warnings Cleared', `All warnings for **${targetName}** have been cleared. **${count}** warning(s) removed.`)]
-    });
+    await confirmModerationAction(interaction, `${count} warning(s) cleared.`);
   } catch (error) {
     logger.error('Warning clear confirm modal handler error:', error);
     if (!interaction.replied && !interaction.deferred) {
