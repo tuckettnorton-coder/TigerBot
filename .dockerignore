@@ -14,3 +14,7 @@ logs
 .DS_Store
 coverage
 .agent-tools
+# Private persistent bot data must never be included in a container image.
+data
+**/transcripts
+**/tigerbot-memory.json

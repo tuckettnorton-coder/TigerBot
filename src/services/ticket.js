@@ -19,6 +19,8 @@ import { createError, ErrorTypes } from '../utils/errorHandler.js';
 import { ensureTypedServiceError, wrapServiceBoundary } from '../utils/serviceErrorBoundary.js';
 import { PRIORITY_MAP } from '../utils/helpers.js';
 import { generateTicketTranscript } from '../utils/ticket/ticketTranscript.js';
+import { createTranscriptToken } from './transcriptArchive.js';
+import { storeTranscript } from './transcriptStore.js';
 const TICKET_DELETE_DELAY_MS = 3000;
 const TICKET_DELETE_DELAY_SECONDS = Math.floor(TICKET_DELETE_DELAY_MS / 1000);
 const TICKET_SERVICE = 'ticketService';
@@ -150,12 +152,29 @@ export async function createTicket(guild, member, categoryId, reason = 'No reaso
   }
 }
 
+async function archiveLegacyTranscript(channel, attachment, ownerId, transcriptChannelId) {
+  if (!attachment || !Buffer.isBuffer(attachment.attachment)) {
+    throw new Error('Could not generate the transcript. The ticket has not been deleted.');
+  }
+  const token = createTranscriptToken(channel.id);
+  await storeTranscript(token, attachment.attachment, attachment.name, {
+    guildId: channel.guild.id,
+    ownerId,
+    transcriptChannelId: transcriptChannelId || null,
+  });
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`download_transcript:${token}`).setLabel('Download Transcript').setEmoji('📄').setStyle(ButtonStyle.Secondary),
+  );
+}
+
 export async function closeTicket(channel, closer, reason = 'No reason provided') {
   try {
     const ticketData = requireTicket(await getTicketData(channel.guild.id, channel.id), channel);
     const config = await getGuildConfig(channel.client, channel.guild.id);
     const dmOnClose = config.dmOnClose !== false;
     const closedCategoryId = config.ticketClosedCategoryId || null;
+    const transcript = await generateTicketTranscript(channel);
+    const transcriptRow = await archiveLegacyTranscript(channel, transcript, ticketData.userId, config.ticketTranscriptChannelId);
     let movedToClosedCategory = false;
     const lifecycle = await ticketLifecycleLogger.capture(channel, { ownerId: ticketData.userId });
     ticketData.status = 'closed';
@@ -187,9 +206,7 @@ export async function closeTicket(channel, closer, reason = 'No reason provided'
             color: '#e74c3c',
             footer: { text: `Ticket ID: ${ticketData.id}` }
           });
-          const transcript = await generateTicketTranscript(channel);
-          const dmPayload = { embeds: [dmEmbed] };
-          if (transcript) dmPayload.files = [transcript];
+          const dmPayload = { embeds: [dmEmbed], files: [transcript], components: [transcriptRow] };
           await ticketCreator.send(dmPayload);
           try {
             const feedbackEmbed = createEmbed({
@@ -367,11 +384,18 @@ export async function deleteTicket(channel, deleter) {
     setTimeout(async () => {
       try {
         logger.debug('Starting ticket deletion process', { channelId: channel.id, ticketId: ticketData.id });
-        let attachment = null;
-        try { attachment = await generateTranscript(channel); } catch (transcriptError) { logger.error('Error during transcript generation', { channelId: channel.id, ticketNumber: ticketData.id, error: transcriptError.message }); }
+        const guildConfig = await getGuildConfig(channel.client, channel.guild.id);
+        const attachment = await generateTranscript(channel);
+        let transcriptRow;
+        try {
+          transcriptRow = await archiveLegacyTranscript(channel, attachment, ticketData.userId, guildConfig.ticketTranscriptChannelId);
+        } catch (storageError) {
+          logger.error('Ticket deletion stopped because the transcript could not be archived:', { channelId: channel.id, error: storageError.message });
+          await channel.send({ content: '❌ Could not save the ticket transcript permanently. This ticket has not been deleted. Please notify staff to check storage and try again.' }).catch(() => {});
+          return;
+        }
         if (attachment) {
           try {
-            const guildConfig = await getGuildConfig(channel.client, channel.guild.id);
             if (!guildConfig.ticketTranscriptChannelId) logger.warn('No transcript channel configured, skipping transcript send', { channelId: channel.id, ticketNumber: ticketData.id });
             else {
               const transcriptChannel = await channel.client.channels.fetch(guildConfig.ticketTranscriptChannelId).catch(() => null);
@@ -379,7 +403,7 @@ export async function deleteTicket(channel, deleter) {
               else if (!transcriptChannel.isSendable()) logger.error('Transcript channel exists but is not sendable', { channelId: channel.id, transcriptChannelId: transcriptChannel.id });
               else {
                 const transcriptEmbed = buildStandardLogEmbed({ color: 0x3498db, title: 'Ticket Transcript', description: [formatLogLine('Ticket', `#${ticketData.id}`), formatLogLine('Channel', `#${channel.name}`), formatLogLine('Generated', `<t:${Math.floor(Date.now() / 1000)}:F>`)].join('\n'), footer: deleter?.username ? { text: `Deleted by ${deleter.username}`, iconURL: deleter.displayAvatarURL?.() } : undefined, timestamp: true });
-                await transcriptChannel.send({ embeds: [transcriptEmbed], files: [attachment] });
+                await transcriptChannel.send({ embeds: [transcriptEmbed], files: [attachment], components: [transcriptRow] });
                 logger.info('✅ Transcript sent successfully', { channelId: channel.id, ticketNumber: ticketData.id, transcriptChannelId: transcriptChannel.id });
               }
             }

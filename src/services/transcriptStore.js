@@ -1,7 +1,7 @@
 import { db } from '../utils/database.js';
+import { TranscriptArchive } from './transcriptArchive.js';
 
-const transcripts = new Map();
-const messageToToken = new Map();
+const archive = new TranscriptArchive();
 const closeRequests = new Map();
 const TRANSCRIPT_PREFIX = 'transcripts:';
 const MESSAGE_PREFIX = 'transcript_messages:';
@@ -77,54 +77,72 @@ export async function listCloseRequests() {
 }
 
 
-function encode(buffer) {
-  return Buffer.from(buffer).toString('base64');
+async function readStoredValue(key) {
+  if (!db.initialized) await db.initialize();
+  if (typeof db.getDurable === 'function') return db.getDurable(key, null);
+  return db.get(key, null);
 }
 
-function decode(value) {
-  return Buffer.from(value, 'base64');
+async function writeStoredValue(key, value) {
+  if (!db.initialized) await db.initialize();
+  // Both PostgreSQL and TigerBot's file-backed storage support non-expiring
+  // values. isAvailable() means PostgreSQL only, not persistent storage.
+  if (await db.set(key, value, null) !== true) throw new Error('Persistent storage rejected the write.');
 }
 
-export async function storeTranscript(token, buffer, fileName) {
-  const entry = { buffer, fileName, createdAt: Date.now() };
-  transcripts.set(token, entry);
+export async function storeTranscript(token, buffer, fileName, scope) {
+  const entry = { buffer: Buffer.from(buffer), fileName, createdAt: Date.now(), scope };
+  try {
+    await archive.save(token, entry);
+  } catch (error) {
+    console.error(`Could not save transcript ${token}: ${error.message}`);
+    // Do not delete a ticket if its only transcript could not be saved.
+    throw new Error('The transcript could not be saved to persistent storage. The ticket was left open; please try again after checking storage.');
+  }
+
+  // When PostgreSQL is connected, keep a second non-expiring copy there.
+  // Local file-backed hosts already have the dedicated archive; avoid
+  // putting ever-growing base64 transcript files into their main JSON DB.
   try {
     if (!db.initialized) await db.initialize();
-    if (db.isAvailable?.() && typeof db.set === 'function') {
-      await db.set(`${TRANSCRIPT_PREFIX}${token}`, { fileName, createdAt: entry.createdAt, buffer: encode(buffer) });
+    if (db.isAvailable?.()) {
+      await writeStoredValue(`${TRANSCRIPT_PREFIX}${token}`, {
+        fileName, createdAt: entry.createdAt, scope, buffer: entry.buffer.toString('base64'),
+      });
     }
   } catch (error) {
-    console.warn(`Could not persist transcript ${token}: ${error.message}`);
+    console.warn(`Transcript ${token} saved locally but PostgreSQL backup failed: ${error.message}`);
   }
 }
 
 export async function getTranscript(token) {
   if (!token) return null;
-  const cached = transcripts.get(token);
-  if (cached) return cached;
+  let archiveError;
   try {
-    if (!db.initialized) await db.initialize();
-    if (db.isAvailable?.() && typeof db.get === 'function') {
-      const saved = await db.get(`${TRANSCRIPT_PREFIX}${token}`, null);
-      if (saved?.buffer && saved?.fileName) {
-        const entry = { buffer: decode(saved.buffer), fileName: saved.fileName, createdAt: Number(saved.createdAt) || Date.now() };
-        transcripts.set(token, entry);
-        return entry;
-      }
-    }
+    const saved = await archive.read(token);
+    if (saved) return saved;
   } catch (error) {
-    console.warn(`Could not load transcript ${token}: ${error.message}`);
+    archiveError = error;
+    console.warn(`Could not read local transcript ${token}: ${error.message}`);
   }
+
+  // Support older download panels, including legacy records in either
+  // PostgreSQL or the file-backed JSON database, and the PostgreSQL mirror.
+  const saved = await readStoredValue(`${TRANSCRIPT_PREFIX}${token}`);
+  if (saved?.buffer && saved?.fileName) {
+    const buffer = Buffer.from(saved.buffer, 'base64');
+    if (!buffer.length) throw new Error('Stored transcript file is empty.');
+    return { buffer, fileName: saved.fileName, createdAt: saved.createdAt, scope: saved.scope };
+  }
+  if (archiveError) throw archiveError;
   return null;
 }
 
 export async function bindTranscriptMessage(messageId, token) {
-  messageToToken.set(messageId, token);
+  // New buttons contain their archive token, so even an interrupted message
+  // mapping write cannot make them stop working after a restart.
   try {
-    if (!db.initialized) await db.initialize();
-    if (db.isAvailable?.() && typeof db.set === 'function') {
-      await db.set(`${MESSAGE_PREFIX}${messageId}`, token);
-    }
+    await writeStoredValue(`${MESSAGE_PREFIX}${messageId}`, token);
   } catch (error) {
     console.warn(`Could not persist transcript message mapping ${messageId}: ${error.message}`);
   }
@@ -132,29 +150,14 @@ export async function bindTranscriptMessage(messageId, token) {
 
 export async function getTranscriptForMessage(messageId) {
   if (!messageId) return null;
-  let token = messageToToken.get(messageId);
-  if (!token) {
-    try {
-      if (!db.initialized) await db.initialize();
-      if (db.isAvailable?.() && typeof db.get === 'function') {
-        token = await db.get(`${MESSAGE_PREFIX}${messageId}`, null);
-        if (token) messageToToken.set(messageId, token);
-      }
-    } catch (error) {
-      console.warn(`Could not load transcript mapping ${messageId}: ${error.message}`);
-    }
-  }
+  const token = await readStoredValue(`${MESSAGE_PREFIX}${messageId}`);
   return token ? getTranscript(token) : null;
 }
-
 
 export async function bindTicketOwner(ticketId, ownerId) {
   if (!ticketId || !ownerId) return;
   try {
-    if (!db.initialized) await db.initialize();
-    if (db.isAvailable?.() && typeof db.set === 'function') {
-      await db.set(`${TICKET_OWNER_PREFIX}${ticketId}`, String(ownerId));
-    }
+    await writeStoredValue(`${TICKET_OWNER_PREFIX}${ticketId}`, String(ownerId));
   } catch (error) {
     console.warn(`Could not persist ticket owner ${ticketId}: ${error.message}`);
   }
@@ -163,11 +166,8 @@ export async function bindTicketOwner(ticketId, ownerId) {
 export async function getTicketOwner(ticketId) {
   if (!ticketId) return null;
   try {
-    if (!db.initialized) await db.initialize();
-    if (db.isAvailable?.() && typeof db.get === 'function') {
-      const ownerId = await db.get(`${TICKET_OWNER_PREFIX}${ticketId}`, null);
-      return ownerId ? String(ownerId) : null;
-    }
+    const ownerId = await readStoredValue(`${TICKET_OWNER_PREFIX}${ticketId}`);
+    return ownerId ? String(ownerId) : null;
   } catch (error) {
     console.warn(`Could not load ticket owner ${ticketId}: ${error.message}`);
   }

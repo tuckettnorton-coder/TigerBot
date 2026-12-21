@@ -10,6 +10,7 @@ import {
 import { TICKET_TYPES } from '../config/ticketTypes.js';
 import { ticketLifecycleLogger, TICKET_LIFECYCLE_REASON_PREFIX } from './tickets/ticketLifecycleLogger.js';
 import { storeTranscript, bindTranscriptMessage, bindTicketOwner, getTicketOwner, saveCloseRequest, getCloseRequest, clearCloseRequest, listCloseRequests } from './transcriptStore.js';
+import { createTranscriptToken } from './transcriptArchive.js';
 
 const LOG_CHANNEL_NAME = '📝│logs';
 const TRANSCRIPT_CHANNEL_NAME = '📝│transcripts';
@@ -380,8 +381,12 @@ export async function closeTicket(channel, actor, reason = 'Ticket close confirm
 
   // Store the transcript behind a button instead of uploading it into the
   // transcripts channel. This keeps the channel message identical to the DM.
-  const transcriptToken = `transcript:${channel.id}:${Date.now()}`;
-  await storeTranscript(transcriptToken, transcriptBuffer, transcriptFileName);
+  const transcriptToken = createTranscriptToken(channel.id);
+  await storeTranscript(transcriptToken, transcriptBuffer, transcriptFileName, {
+    guildId: channel.guild.id,
+    ownerId: creatorId,
+    transcriptChannelId: transcriptChannel.id,
+  });
 
   const closedAt = Math.floor(Date.now() / 1000);
   // Keep the original transcript panel exactly as it was, with the full
@@ -417,7 +422,7 @@ export async function closeTicket(channel, actor, reason = 'Ticket close confirm
     .setFooter({ text: `Powered by TicketCord.com • <t:${closedAt}:f>` });
   const downloadRow = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-       .setCustomId('download_transcript')
+       .setCustomId(`download_transcript:${transcriptToken}`)
       .setLabel('Download Transcript')
       .setEmoji('📄')
       .setStyle(ButtonStyle.Secondary),
@@ -433,7 +438,7 @@ export async function closeTicket(channel, actor, reason = 'Ticket close confirm
   try {
     // Fetch the user directly so this still works when the ticket owner has
     // already left the server and is no longer a GuildMember.
-    const owner = await channel.client.users.fetch(ticket.openerId);
+    const owner = await channel.client.users.fetch(creatorId);
     // DM panel uses the exact compact closed-ticket format requested.
     const dmMessage = await owner.send({
       embeds: [transcriptEmbed],
@@ -443,7 +448,7 @@ export async function closeTicket(channel, actor, reason = 'Ticket close confirm
 
   } catch (dmError) {
     // Do not let a failed DM prevent the ticket from being closed.
-    console.warn(`Could not DM transcript to ticket creator ${ticket.openerId}: ${dmError.message}`);
+    console.warn(`Could not DM transcript to ticket creator ${creatorId}: ${dmError.message}`);
   }
   await channel.delete(`${TICKET_LIFECYCLE_REASON_PREFIX} Ticket closed by ${actorName}`);
   await ticketLifecycleLogger.closed(channel, lifecycle, actor?.id || actor?.user?.id, reason);
