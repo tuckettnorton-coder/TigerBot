@@ -35,7 +35,8 @@ export const APP_CONFIG = {
       "Have you ever been banned, punished, or accused of scamming? If so, explain.",
       "How would you identify and handle a potential scammer or IRL trader?",
       "Why should we trust you with valuable items, money, and staff permissions?",
-      "Is there anything else we should know about you?"
+      "Is there anything else we should know about you?",
+      "Have you read the rules?"
     ]
   },
   "builder": {
@@ -61,7 +62,8 @@ export const APP_CONFIG = {
       "How many vouchers do you have, and can you provide proof?",
       "Have you ever been banned, punished, or accused of scamming? If so, explain.",
       "Why should we trust you with customers' bases, coordinates, items, and money?",
-      "Is there anything else we should know about you?"
+      "Is there anything else we should know about you?",
+      "Have you read the rules?"
     ]
   }
 };
