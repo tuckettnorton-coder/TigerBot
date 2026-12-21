@@ -154,6 +154,15 @@ docker pull ghcr.io/codebymitch/titanbot:main
 <a name="manual-installation-steps"></a>
 ## Manual Installation Steps
 
+### Persistent ticket transcript archive
+
+TigerBot saves each generated ticket transcript as an HTML file plus private metadata in a unique subdirectory of `data/transcripts/`. If `TIGERBOT_STORAGE_FILE` is set, the archive lives in a `transcripts/` folder next to that file; otherwise `TIGERBOT_DATA_DIR` or `DATA_DIR` determines the persistent data directory.
+
+- Transcript archives have no automatic expiration or rotation. They are not kept only in memory.
+- Normal ticket deletion requires a successful archive save. New download buttons read the archive directly; older message-ID download buttons can still read existing database records.
+- Keep the persistent data directory, including `transcripts/`, when restarting, updating, or moving hosts. Back it up separately; deleting or resetting that storage can permanently remove transcripts. PostgreSQL-connected deployments also attempt to keep a database copy.
+- Transcripts preserve the HTML message history. Links to original message attachments remain Discord URLs and are not separately archived.
+
 ### Prerequisites
 - Node.js 20.10.0 or higher
 - PostgreSQL server (recommended) or memory storage fallback

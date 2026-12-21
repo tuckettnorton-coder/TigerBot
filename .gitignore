@@ -147,6 +147,7 @@ backups/
 
 # Local fallback storage and single-instance lock
 /data/
+transcripts/
 tigerbot-memory.json
 tigerbot-instance.lock
 *.corrupt-*
