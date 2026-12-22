@@ -1,5 +1,7 @@
 // Dedicated moderation audit log; independent of configurable command/case logs.
 // Discord audit action types: MEMBER_KICK = 20, MEMBER_BAN_ADD = 22, MEMBER_UPDATE = 24.
+import { loadModerationProof, deleteModerationProof } from './moderationProof.js';
+
 export const MODERATION_LOG_CHANNELS = Object.freeze({
   ban: '1584348191770550292',
   kick: '1584348254710009866',
@@ -39,9 +41,16 @@ export function classifyModerationEntry(entry) {
 
 // The marker is interpreted ONLY when the executor is this bot. Other bots' reasons
 // are preserved verbatim and their claimed moderator is never treated as verified.
-export function moderatorAuditReason(moderatorId, reason) {
-  const prefix = `[TigerBot moderator:${moderatorId}] `;
+export function moderatorAuditReason(moderatorId, reason, proofId = null) {
+  const proofMarker = /^[a-f0-9]{32}$/.test(proofId ?? '') ? ` proof:${proofId}` : '';
+  const prefix = `[TigerBot moderator:${moderatorId}${proofMarker}] `;
   return prefix + String(reason || 'No reason provided').slice(0, 512 - prefix.length).replace(/[\uD800-\uDBFF]$/, '');
+}
+
+function ownModerationMarker(entry, botId, executor = entry.executor) {
+  const executorId = entry.executorId ?? executor?.id;
+  if (!executorId || executorId !== botId) return null;
+  return /^\[TigerBot moderator:(\d{17,20})(?: proof:([a-f0-9]{32}))?\] /.exec(entry.reason || '');
 }
 
 function durationText(ms) {
@@ -72,7 +81,7 @@ export function buildModerationEmbed(entry, botId, executor = entry.executor) {
   const executorId = entry.executorId ?? executor?.id;
   let reason = entry.reason || 'No reason provided';
   const ownBot = executorId != null && executorId === botId;
-  const match = ownBot ? /^\[TigerBot moderator:(\d{17,20})\] /.exec(reason) : null;
+  const match = ownModerationMarker(entry, botId, executor);
   if (match) reason = reason.slice(match[0].length) || 'No reason provided';
   const viaBot = ownBot || executor?.bot === true;
   const fields = [
@@ -118,7 +127,7 @@ export class ModerationAuditLogger {
   }
 
   async save(guild, state) {
-    await guild.client.db.set(this.key(guild), state);
+    return guild.client.db.set(this.key(guild), state);
   }
 
   // Serialize live entries and reconciliation for each guild, so the same audit ID
@@ -147,10 +156,24 @@ export class ModerationAuditLogger {
       executor = await guild.client.users.fetch(entry.executorId).catch(() => null);
     }
     const embed = buildModerationEmbed(entry, guild.client.user.id, executor);
-    // Stable nonce helps Discord suppress repeat sends after an interrupted response.
-    await channel.send({ embeds: [embed], allowedMentions: { parse: [] }, nonce: entry.id, enforceNonce: true });
+    const marker = ownModerationMarker(entry, guild.client.user.id, executor);
+    const proofId = ['ban', 'kick'].includes(action.type) ? marker?.[2] : null;
+    const proof = proofId ? await loadModerationProof(guild, proofId, {
+      action: action.type, targetId: entry.targetId ?? entry.target?.id ?? entry.target?.user?.id,
+      moderatorId: marker[1],
+    }) : null;
+    if (proof) embed.image = { url: `attachment://${proof.name}` };
+    else if (proofId) embed.fields.push({ name: 'Proof', value: 'Attachment unavailable', inline: false });
+    // Upload a new attachment, instead of displaying a temporary Discord CDN URL.
+    // Keep the existing audit ID / nonce to avoid duplicate log panels.
+    await channel.send({ embeds: [embed], ...(proof ? { files: [proof] } : {}),
+      allowedMentions: { parse: [] }, nonce: entry.id, enforceNonce: true });
     state.seen.push({ id: entry.id, at: entryTime(entry) });
-    await this.save(guild, state);
+    const saved = await this.save(guild, state);
+    if (proof && saved !== false) {
+      try { await deleteModerationProof(guild, proofId); }
+      catch (error) { this.logger.error('Could not clean up delivered moderation proof:', error); }
+    }
   }
 
   handleEntry(entry, guild) {
