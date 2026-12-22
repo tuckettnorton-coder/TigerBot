@@ -3,6 +3,7 @@ import { PRIVATE_MODERATION_REPLY, confirmModerationAction } from '../utils/mode
 import { WarningService } from '../services/moderation/warningService.js';
 import { InteractionHelper } from '../utils/interactionHelper.js';
 import { logger } from '../utils/logger.js';
+import { canUseWarningPanel } from '../utils/warningPanel.js';
 
 import { replyUserError, ErrorTypes } from '../utils/errorHandler.js';
 const warningDeleteSpecificHandler = {
@@ -13,6 +14,9 @@ const warningDeleteSpecificHandler = {
       
       if (interaction.user.id !== originalModeratorId) {
         return await replyUserError(interaction, { type: ErrorTypes.PERMISSION, message: 'Only the moderator who viewed these warnings can delete them.' });
+      }
+      if (!await canUseWarningPanel(interaction, client, originalModeratorId)) {
+        return await replyUserError(interaction, { type: ErrorTypes.PERMISSION, message: 'You no longer have permission to manage warnings.' });
       }
 
       const modal = new ModalBuilder()
@@ -46,6 +50,9 @@ const warningClearAllHandler = {
       
       if (interaction.user.id !== originalModeratorId) {
         return await replyUserError(interaction, { type: ErrorTypes.PERMISSION, message: 'Only the moderator who viewed these warnings can clear them.' });
+      }
+      if (!await canUseWarningPanel(interaction, client, originalModeratorId)) {
+        return await replyUserError(interaction, { type: ErrorTypes.PERMISSION, message: 'You no longer have permission to manage warnings.' });
       }
 
       const targetUser = await client.users.fetch(targetUserId).catch(() => null);
@@ -81,6 +88,9 @@ async function warningDeleteModalHandler(interaction, client) {
     
     if (interaction.user.id !== originalModeratorId) {
       return await replyUserError(interaction, { type: ErrorTypes.PERMISSION, message: 'Only the original moderator can delete warnings.' });
+    }
+    if (!await canUseWarningPanel(interaction, client, originalModeratorId)) {
+      return await replyUserError(interaction, { type: ErrorTypes.PERMISSION, message: 'You no longer have permission to manage warnings.' });
     }
 
     const warningNumberInput = interaction.fields.getTextInputValue('warning_number');
@@ -122,6 +132,9 @@ async function warningClearConfirmModalHandler(interaction, client) {
     
     if (interaction.user.id !== originalModeratorId) {
       return await replyUserError(interaction, { type: ErrorTypes.PERMISSION, message: 'Only the original moderator can clear warnings.' });
+    }
+    if (!await canUseWarningPanel(interaction, client, originalModeratorId)) {
+      return await replyUserError(interaction, { type: ErrorTypes.PERMISSION, message: 'You no longer have permission to manage warnings.' });
     }
 
     const confirmation = interaction.fields.getTextInputValue('delete_confirmation').trim();

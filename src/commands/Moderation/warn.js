@@ -27,8 +27,10 @@ export default {
         )
         .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers),
     category: "moderation",
+    useDiscordCommandPermissions: true,
 
     async execute(interaction, config, client) {
+        ModerationService.assertDelegatedPunishmentCommandAccess(interaction, config, PermissionFlagsBits.ModerateMembers);
         const deferSuccess = await InteractionHelper.safeDefer(interaction, PRIVATE_MODERATION_REPLY);
         if (!deferSuccess) {
             logger.warn(`Warn interaction defer failed`, {

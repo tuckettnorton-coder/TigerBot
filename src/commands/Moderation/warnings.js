@@ -4,6 +4,7 @@ import { createEmbed } from '../../utils/embeds.js';
 import { logEvent } from '../../utils/moderation.js';
 import { logger } from '../../utils/logger.js';
 import { WarningService } from '../../services/moderation/warningService.js';
+import { ModerationService } from '../../services/moderation/moderationService.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 
 export default {
@@ -18,8 +19,10 @@ export default {
         )
         .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers),
     category: "moderation",
+    useDiscordCommandPermissions: true,
 
     async execute(interaction, config, client) {
+        ModerationService.assertDelegatedPunishmentCommandAccess(interaction, config, PermissionFlagsBits.ModerateMembers);
         const deferSuccess = await InteractionHelper.safeDefer(interaction);
         if (!deferSuccess) {
             logger.warn(`Warnings interaction defer failed`, {

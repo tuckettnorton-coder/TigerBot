@@ -8,6 +8,7 @@ export default {
     .setDMPermission(false)
     .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers),
   category: 'moderation',
+  useDiscordCommandPermissions: true,
   async execute(interaction, config, client) {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     if (!await canUseWarningPanel(interaction, client)) {

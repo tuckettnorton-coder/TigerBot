@@ -9,10 +9,8 @@ import { storeModerationProof, ModerationProofError } from './moderationProof.js
 import { sendPunishmentNotice, withRemovalNotice } from '../../utils/punishmentNotice.js';
 import { getFromDb, setInDb } from '../../utils/database.js';
 
-const MODERATION_COMMAND_ROLE_IDS = new Set([
-  '1513634231480483991',
-  ...(process.env.MODERATION_COMMAND_ROLE_IDS || '').split(',').map((id) => id.trim()).filter(Boolean),
-]);
+import { memberHasModerationCommandAccess } from '../../utils/permissionGuard.js';
+import { hasModerationStaffRole, canUsePunishmentCommand } from '../../utils/punishmentAccess.js';
 const MODERATION_LOG_CHANNEL_ID = '1555449614558044230';
 const WEEKLY_MODERATION_LIMIT = 3;
 
@@ -48,9 +46,7 @@ export class ModerationService {
 
   static async assertModerationCommandAccess(member) {
     const isServerOwner = member?.guild?.ownerId === member?.id;
-    const hasAllowedRole = member?.roles?.cache?.some((role) =>
-      MODERATION_COMMAND_ROLE_IDS.has(role.id) || role.name === 'Staff'
-    );
+    const hasAllowedRole = hasModerationStaffRole(member);
 
     if (!isServerOwner && !hasAllowedRole) {
       throw new TitanBotError(
@@ -59,6 +55,17 @@ export class ModerationService {
         'You do not have permission to use this moderation command.'
       );
     }
+  }
+
+  // These commands keep their Discord command ACLs and also recognize
+  // currently authorized Tiger Market staff who lack native permissions.
+  static assertDelegatedPunishmentCommandAccess(interaction, config, permission) {
+    if (canUsePunishmentCommand(interaction, memberHasModerationCommandAccess(interaction.member, config, permission))) return;
+    throw new TitanBotError(
+      'Moderation command permission denied',
+      ErrorTypes.PERMISSION,
+      'You do not have permission to use this moderation command.'
+    );
   }
 
   static async assertWeeklyLimit(guildId, moderatorId, action) {

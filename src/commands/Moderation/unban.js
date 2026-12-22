@@ -22,8 +22,10 @@ export default {
         )
         .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers),
     category: "moderation",
+    useDiscordCommandPermissions: true,
 
     async execute(interaction, config, client) {
+        ModerationService.assertDelegatedPunishmentCommandAccess(interaction, config, PermissionFlagsBits.BanMembers);
         const deferSuccess = await InteractionHelper.safeDefer(interaction, PRIVATE_MODERATION_REPLY);
         if (!deferSuccess) {
             logger.warn(`Unban interaction defer failed`, {

@@ -2,11 +2,14 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, PermissionF
 import { WarningService } from '../services/moderation/warningService.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
 import { memberHasModerationCommandAccess } from './permissionGuard.js';
+import { canUsePunishmentCommand } from './punishmentAccess.js';
 
 export async function canUseWarningPanel(interaction, client, openerId = interaction.user.id) {
   if (!interaction.guild || interaction.user.id !== openerId) return false;
   const config = await getGuildConfig(client, interaction.guild.id);
-  return memberHasModerationCommandAccess(interaction.member, config, PermissionFlagsBits.ModerateMembers);
+  return canUsePunishmentCommand(interaction,
+    memberHasModerationCommandAccess(interaction.member, config, PermissionFlagsBits.ModerateMembers),
+    { allowComponents: true });
 }
 
 export async function buildWarningPanel(guildId, openerId, targetId = null) {
