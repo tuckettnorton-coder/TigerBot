@@ -49,8 +49,12 @@ function action(id, name, extra = {}) {
   return { id, action: name, userId, actorId, roleId, ...extra };
 }
 
-test('exact seven allowed roles and duration parser', () => {
-  assert.equal(ALLOWED_ROLE_IDS.length, 7);
+test('exact eight allowed roles and duration parser', () => {
+  assert.deepEqual(ALLOWED_ROLE_IDS, [
+    '1572739717349380106', '1572736966326231101', '1529641819040645341',
+    '1580003875375550595', '1513948994898759911', '1571057203388092566',
+    '1571059236790599740', '1508954719006232806',
+  ]);
   assert.equal(parseRoleDuration('2h'), 7200000);
   assert.equal(parseRoleDuration('1.5h'), 5400000);
   assert.equal(parseRoleDuration('7d'), 604800000);
@@ -198,4 +202,20 @@ test('pending role cannot be applied after staff lose permission', async () => {
   assert.ok(!m.target.roles.cache.has(roleId));
   assert.equal(Object.keys((await service.read(m.guild)).pending).length, 0);
   assert.equal(m.messages.length, 0);
+});
+
+test('newly approved role supports all four staff role commands', async () => {
+  const m = mock(), service = new AllowedRoleService(logger);
+  const roleId = '1508954719006232806';
+  await service.change(m.guild, action('new-1', 'give', { roleId }));
+  assert.ok(m.target.roles.cache.has(roleId));
+  await service.change(m.guild, action('new-2', 'remove', { roleId }));
+  assert.ok(!m.target.roles.cache.has(roleId));
+  await service.change(m.guild, action('new-3', 'tempgive', { roleId, durationMs: 60000 }));
+  assert.ok(m.target.roles.cache.has(roleId));
+  await service.change(m.guild, action('new-4', 'tempremove', { roleId }));
+  assert.ok(!m.target.roles.cache.has(roleId));
+  assert.equal(Object.keys((await service.read(m.guild)).temporary).length, 0);
+  assert.equal(m.messages.length, 4);
+  assert.ok(m.messages.every(message => message.embeds[0].fields.some(field => field.name === 'Role' && field.value.includes(roleId))));
 });
