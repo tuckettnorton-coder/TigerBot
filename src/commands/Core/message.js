@@ -1,4 +1,4 @@
-import { SlashCommandBuilder, PermissionFlagsBits, ChannelType } from 'discord.js';
+import { SlashCommandBuilder, PermissionFlagsBits, ChannelType, EmbedBuilder } from 'discord.js';
 
 export default {
   data: new SlashCommandBuilder()
@@ -18,11 +18,22 @@ export default {
         .setDescription('The message to send.')
         .setMaxLength(6000)
         .setRequired(true)
+    )
+    .addStringOption(option =>
+      option
+        .setName('format')
+        .setDescription('Choose a panel or a normal text message.')
+        .addChoices(
+          { name: 'Panel', value: 'panel' },
+          { name: 'No Panel', value: 'plain' },
+        )
+        .setRequired(false)
     ),
 
   async execute(interaction) {
     const channel = interaction.options.getChannel('channel', true);
     const message = interaction.options.getString('message', true);
+    const panel = interaction.options.getString('format') === 'panel';
 
     if (!channel.isTextBased() || !channel.isSendable()) {
       return interaction.reply({
@@ -31,9 +42,19 @@ export default {
       });
     }
 
+    const limit = panel ? 4096 : 2000;
+    if (message.length > limit) {
+      return interaction.reply({
+        content: `❌ ${panel ? 'Panel' : 'No Panel'} messages cannot exceed ${limit.toLocaleString('en-US')} characters.`,
+        ephemeral: true,
+      });
+    }
+
     try {
       await channel.send({
-        content: message,
+        ...(panel
+          ? { embeds: [new EmbedBuilder().setColor(0xf59e0b).setDescription(message)] }
+          : { content: message }),
         allowedMentions: { parse: ['users', 'roles', 'everyone'] },
       });
 
