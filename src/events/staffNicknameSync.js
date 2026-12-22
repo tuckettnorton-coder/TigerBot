@@ -3,21 +3,21 @@ import { logger } from '../utils/logger.js';
 // Only these fifteen Tiger Market roles are managed. Discord role hierarchy
 // decides precedence between assigned roles, including across staff sections.
 export const STAFF_NICKNAME_RANKS = Object.freeze([
-  ['1584367040930517205', 'Sr | Admin'],
+  ['1584367040930517205', 'Sr Admin'],
   ['1526333765633441943', 'Admin'],
-  ['1536862219407597660', 'Jr | Admin'],
-  ['1584367528015306812', 'Sr | Mod'],
+  ['1536862219407597660', 'Jr Admin'],
+  ['1584367528015306812', 'Sr Mod'],
   ['1529312315504197822', 'Mod'],
-  ['1536862034283593738', 'Jr | Mod'],
-  ['1584367906718875748', 'Sr | Helper'],
+  ['1536862034283593738', 'Jr Mod'],
+  ['1584367906718875748', 'Sr Helper'],
   ['1505252058591138004', 'Helper'],
-  ['1536860897509900389', 'Jr | Helper'],
-  ['1584368790723108946', 'Sr | SD'],
+  ['1536860897509900389', 'Jr Helper'],
+  ['1584368790723108946', 'Sr SD'],
   ['1536974145676513350', 'SD'],
-  ['1536974351272775720', 'Jr | SD'],
-  ['1584368409397694555', 'Sr | Build'],
+  ['1536974351272775720', 'Jr SD'],
+  ['1584368409397694555', 'Sr Build'],
   ['1517213500655796265', 'Build'],
-  ['1536861272610709534', 'Jr | Build'],
+  ['1536861272610709534', 'Jr Build'],
 ].map(Object.freeze));
 
 export function getStaffNicknameRank(member) {
@@ -48,7 +48,7 @@ export function hasHigherStaffRole(member) {
 
 export function buildStaffNickname(rank, displayName) {
   if (!rank || !displayName) return null;
-  const prefix = `${rank} `;
+  const prefix = `${rank} | `;
   // Keep Discord's 32-character limit without splitting a surrogate pair.
   let name = '';
   for (const character of displayName) {
