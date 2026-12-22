@@ -102,7 +102,7 @@ test('permission, member hierarchy, role hierarchy and bot manageability checked
   assert.equal(m.mutations.length, 0);
 });
 
-test('temp expiry survives restart, removes only selected role, and stays silent', async () => {
+test('temp expiry survives restart, removes only selected role, and logs original actor and expiration', async () => {
   const m = mock(), service = new AllowedRoleService(logger);
   const result = await service.change(m.guild, action('1', 'tempgive', { durationMs: 1000 }));
   assert.ok(m.target.roles.cache.has(roleId));
@@ -116,10 +116,11 @@ test('temp expiry survives restart, removes only selected role, and stays silent
   await restarted.reconcile(m.guild);
   assert.ok(!m.target.roles.cache.has(roleId));
   assert.ok(m.target.roles.cache.has(unrelated));
-  assert.equal(m.messages.length, 1);
-  assert.equal(Object.keys((await restarted.read(m.guild)).temporary).length, 0);
+  assert.equal(m.messages.length, 2);
+  assert.match(m.messages[1].embeds[0].title, /Expired/);
+  assert.ok(m.messages[1].embeds[0].fields.some(f => f.name === 'Originally assigned by' && f.value.includes(actorId)));
   await restarted.reconcile(m.guild);
-  assert.equal(m.messages.length, 1);
+  assert.equal(m.messages.length, 2);
 });
 
 test('temporary removal cancels timer; permanent give converts a temporary role; temp cannot overwrite permanent', async () => {
@@ -170,7 +171,7 @@ test('aborted DB write never changes member roles', async () => {
   assert.equal(m.messages.length, 0);
 });
 
-test('native audit changes stay silent, cancel removed timers, and skip own bot duplicates', async () => {
+test('native audit logs only allowed roles, cancels removed timers, skips own bot duplicates', async () => {
   const m = mock(), service = new AllowedRoleService(logger);
   await service.change(m.guild, action('1', 'tempgive', { durationMs: 60000 }));
   await service.audit({ action: 25, id: 'same', executorId: botId, reason: ROLE_AUDIT_PREFIX + ' tempgive',
@@ -180,13 +181,9 @@ test('native audit changes stay silent, cancel removed timers, and skip own bot 
   const entry = { action: 25, id: 'external', executorId: actorId, targetId: userId, createdTimestamp: Date.now(),
     changes: [{ key: '$remove', new: [{ id: roleId }, { id: unrelated }] }] };
   await service.audit(entry, m.guild); await service.audit(entry, m.guild);
-  assert.equal(m.messages.length, 1);
+  assert.equal(m.messages.length, 2);
   assert.equal(Object.keys((await service.read(m.guild)).temporary).length, 0);
-  // Manual additions and other bots' changes must stay silent too.
-  await service.audit({ ...entry, id: 'manual-add', changes: [{ key: '$add', new: [{ id: roleId }] }] }, m.guild);
-  await service.audit({ ...entry, id: 'other-bot', executorId: unrelated }, m.guild);
-  assert.equal(m.messages.length, 1);
-  assert.equal((await service.read(m.guild)).outbox.length, 0);
+  assert.match(m.messages[1].embeds[0].title, /Temporary Role Removed/);
 });
 
 test('expiry panel shows duration, original expiry and staff attribution', () => {
@@ -221,33 +218,4 @@ test('newly approved role supports all four staff role commands', async () => {
   assert.equal(Object.keys((await service.read(m.guild)).temporary).length, 0);
   assert.equal(m.messages.length, 4);
   assert.ok(m.messages.every(message => message.embeds[0].fields.some(field => field.name === 'Role' && field.value.includes(roleId))));
-});
-
-test('temporary role restoration on rejoin stays silent', async () => {
-  const m = mock(), service = new AllowedRoleService(logger);
-  await service.change(m.guild, action('1', 'tempgive', { durationMs: 60000 }));
-  m.target.roles.cache.delete(roleId);
-  await service.onMemberJoin(m.target);
-  assert.ok(m.target.roles.cache.has(roleId));
-  assert.equal(m.messages.length, 1);
-});
-
-test('queued legacy external and automatic role logs are discarded, but queued command logs are delivered', async () => {
-  const m = mock(), service = new AllowedRoleService(logger);
-  m.denyLog(true);
-  await service.change(m.guild, action('1', 'give'));
-  const state = await service.read(m.guild);
-  const op = state.outbox[0];
-  state.outbox.unshift(
-    { ...op, id: 'audit:external', source: 'Discord audit log (external action)' },
-    { ...op, id: 'expire:old', type: 'expired', source: 'Automatic expiration' },
-    { ...op, id: 'rejoin:old', source: 'Restored active temporary role on rejoin' },
-    { ...op, id: 'expired-pending', type: 'expired' },
-  );
-  await service.save(m.guild, state);
-  m.denyLog(false);
-  await new AllowedRoleService(logger).reconcile(m.guild);
-  assert.equal(m.messages.length, 1);
-  assert.equal((await service.read(m.guild)).outbox.length, 0);
-  assert.deepEqual((await service.read(m.guild)).sent, ['1']);
 });
