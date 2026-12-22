@@ -1,6 +1,7 @@
-import { ButtonBuilder, ButtonStyle, EmbedBuilder, PermissionFlagsBits, ActionRowBuilder, SlashCommandBuilder, StringSelectMenuBuilder, StringSelectMenuOptionBuilder } from 'discord.js';
+import { PermissionFlagsBits, ActionRowBuilder, SlashCommandBuilder, StringSelectMenuBuilder, StringSelectMenuOptionBuilder } from 'discord.js';
 import { mkdir } from 'fs/promises';
 import { addSchematic, listSchematics, MAX_OPTIONS } from '../../services/schematicService.js';
+import { postSchematicPanel } from '../../services/schematicPanelService.js';
 
 export default {
   data: new SlashCommandBuilder()
@@ -25,7 +26,7 @@ export default {
       subcommand.setName('remove').setDescription('Remove a schematic from the library')
     ),
 
-  async execute(interaction) {
+  async execute(interaction, _guildConfig, client) {
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
       return interaction.reply({ content: "❌ You don't have permission to manage schematics.", ephemeral: true });
     }
@@ -33,19 +34,13 @@ export default {
     const subcommand = interaction.options.getSubcommand();
 
     if (subcommand === 'panel') {
-      const embed = new EmbedBuilder()
-        .setTitle('📁 Schematic Selection Menu')
-        .setDescription('**Choose a category below to browse available schematics.**');
-
-      const button = new ButtonBuilder()
-        .setCustomId('schematic_panel:browse')
-        .setLabel('Browse Schematics')
-        .setStyle(ButtonStyle.Primary);
-
-      return interaction.reply({
-        embeds: [embed],
-        components: [new ActionRowBuilder().addComponents(button)],
-      });
+      await interaction.deferReply({ ephemeral: true });
+      try {
+        await postSchematicPanel(client, interaction.channel);
+        return interaction.editReply('✅ Schematic panel posted. It will stay at the bottom of this channel.');
+      } catch (error) {
+        return interaction.editReply('❌ Failed to post the schematic panel: ' + error.message);
+      }
     }
 
     if (subcommand === 'remove') {
