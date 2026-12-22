@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ALLOWED_ROLE_IDS, ROLE_LOG_CHANNEL_ID, ROLE_AUDIT_PREFIX, AllowedRoleService, RoleInputError,
+  ALLOWED_ROLE_IDS, ROLE_LOG_CHANNEL_ID, ROLE_LOG_STAFF_ID, ROLE_AUDIT_PREFIX, AllowedRoleService, RoleInputError,
   RoleSelectionSessions, parseRoleDuration, buildRoleLogEmbed,
 } from '../src/services/allowedRoleService.js';
 
@@ -29,6 +29,7 @@ function mock() {
   const makeRole = (id, position) => ({ id, guild, position, managed: false, editable: true, permissions: { bitfield: 0n } });
   for (const id of ALLOWED_ROLE_IDS) guild.roles.cache.set(id, makeRole(id, 2));
   guild.roles.cache.set(unrelated, makeRole(unrelated, 1));
+  guild.roles.cache.set(ROLE_LOG_STAFF_ID, makeRole(ROLE_LOG_STAFF_ID, 3));
   const makeMember = (id, position) => ({ id, guild, permissions: { has(value) { return id !== actorId || actorManage; } },
     roles: { highest: pos(position), cache: new Map(),
       async add(id) { if (denyRoles) throw new Error('Discord unavailable'); mutations.push(['add', id]); this.cache.set(id, guild.roles.cache.get(id)); },
@@ -36,7 +37,10 @@ function mock() {
     },
   });
   const actor = makeMember(actorId, 10), target = makeMember(userId, 1), bot = makeMember(botId, 20);
-  guild.members.cache.set(actorId, actor); guild.members.cache.set(userId, target); guild.members.me = bot;
+  guild.members.cache.set(actorId, actor); guild.members.cache.set(userId, target); guild.members.cache.set(botId, bot); guild.members.me = bot;
+  actor.roles.cache.set(ROLE_LOG_STAFF_ID, guild.roles.cache.get(ROLE_LOG_STAFF_ID));
+  bot.user = { bot: true };
+  actor.user = { bot: false };
   target.roles.cache.set(unrelated, guild.roles.cache.get(unrelated));
   guild.channels.cache.set(ROLE_LOG_CHANNEL_ID, { guildId: guild.id, isTextBased: () => true,
     async send(payload) { if (denyLog) throw new Error('no channel access'); messages.push(payload); },
@@ -102,7 +106,7 @@ test('permission, member hierarchy, role hierarchy and bot manageability checked
   assert.equal(m.mutations.length, 0);
 });
 
-test('temp expiry survives restart, removes only selected role, and logs original actor and expiration', async () => {
+test('temp expiry survives restart, removes only selected role, and stays silent', async () => {
   const m = mock(), service = new AllowedRoleService(logger);
   const result = await service.change(m.guild, action('1', 'tempgive', { durationMs: 1000 }));
   assert.ok(m.target.roles.cache.has(roleId));
@@ -116,11 +120,10 @@ test('temp expiry survives restart, removes only selected role, and logs origina
   await restarted.reconcile(m.guild);
   assert.ok(!m.target.roles.cache.has(roleId));
   assert.ok(m.target.roles.cache.has(unrelated));
-  assert.equal(m.messages.length, 2);
-  assert.match(m.messages[1].embeds[0].title, /Expired/);
-  assert.ok(m.messages[1].embeds[0].fields.some(f => f.name === 'Originally assigned by' && f.value.includes(actorId)));
+  assert.equal(m.messages.length, 1);
+  assert.equal(Object.keys((await restarted.read(m.guild)).temporary).length, 0);
   await restarted.reconcile(m.guild);
-  assert.equal(m.messages.length, 2);
+  assert.equal(m.messages.length, 1);
 });
 
 test('temporary removal cancels timer; permanent give converts a temporary role; temp cannot overwrite permanent', async () => {
@@ -171,7 +174,7 @@ test('aborted DB write never changes member roles', async () => {
   assert.equal(m.messages.length, 0);
 });
 
-test('native audit logs only allowed roles, cancels removed timers, skips own bot duplicates', async () => {
+test('staff audit logs every changed role, cancels removed timers, skips own bot duplicates', async () => {
   const m = mock(), service = new AllowedRoleService(logger);
   await service.change(m.guild, action('1', 'tempgive', { durationMs: 60000 }));
   await service.audit({ action: 25, id: 'same', executorId: botId, reason: ROLE_AUDIT_PREFIX + ' tempgive',
@@ -181,9 +184,13 @@ test('native audit logs only allowed roles, cancels removed timers, skips own bo
   const entry = { action: 25, id: 'external', executorId: actorId, targetId: userId, createdTimestamp: Date.now(),
     changes: [{ key: '$remove', new: [{ id: roleId }, { id: unrelated }] }] };
   await service.audit(entry, m.guild); await service.audit(entry, m.guild);
-  assert.equal(m.messages.length, 2);
+  assert.equal(m.messages.length, 3);
   assert.equal(Object.keys((await service.read(m.guild)).temporary).length, 0);
   assert.match(m.messages[1].embeds[0].title, /Temporary Role Removed/);
+  assert.ok(m.messages[2].embeds[0].fields.some(f => f.name === 'Role' && f.value.includes(unrelated)));
+  await service.audit({ ...entry, id: 'outside-add', changes: [{ key: '$add', new: [{ id: unrelated }] }] }, m.guild);
+  assert.equal(m.messages.length, 4);
+  assert.match(m.messages[3].embeds[0].title, /Role Given/);
 });
 
 test('expiry panel shows duration, original expiry and staff attribution', () => {
@@ -218,4 +225,79 @@ test('newly approved role supports all four staff role commands', async () => {
   assert.equal(Object.keys((await service.read(m.guild)).temporary).length, 0);
   assert.equal(m.messages.length, 4);
   assert.ok(m.messages.every(message => message.embeds[0].fields.some(field => field.name === 'Role' && field.value.includes(roleId))));
+});
+
+test('non-staff command actions still work, stay silent, and are idempotent', async () => {
+  const m = mock(), service = new AllowedRoleService(logger);
+  m.actor.roles.cache.delete(ROLE_LOG_STAFF_ID);
+  // The recipient's staff role must not make the executor eligible.
+  m.target.roles.cache.set(ROLE_LOG_STAFF_ID, m.guild.roles.cache.get(ROLE_LOG_STAFF_ID));
+  const result = await service.change(m.guild, action('silent', 'give'));
+  assert.equal(result.logSkipped, true);
+  assert.equal(result.logQueued, false);
+  assert.ok(m.target.roles.cache.has(roleId));
+  assert.equal(m.messages.length, 0);
+  assert.equal((await service.change(m.guild, action('silent', 'give'))).alreadyRecorded, true);
+  await service.change(m.guild, action('silent-remove', 'remove'));
+  assert.ok(!m.target.roles.cache.has(roleId));
+  assert.equal(m.messages.length, 0);
+});
+
+test('audit verifies executor membership only; nonstaff and bots stay silent while temp tracking is reconciled', async () => {
+  const m = mock(), service = new AllowedRoleService(logger);
+  await service.change(m.guild, action('temp', 'tempgive', { durationMs: 60000 }));
+  m.actor.roles.cache.delete(ROLE_LOG_STAFF_ID);
+  m.target.roles.cache.set(ROLE_LOG_STAFF_ID, m.guild.roles.cache.get(ROLE_LOG_STAFF_ID));
+  m.target.roles.cache.delete(roleId);
+  const entry = { action: 25, id: 'nonstaff', executorId: actorId, targetId: userId, createdTimestamp: Date.now(),
+    changes: [{ key: '$remove', new: [{ id: roleId }, { id: unrelated }] }] };
+  await service.audit(entry, m.guild);
+  assert.equal(Object.keys((await service.read(m.guild)).temporary).length, 0);
+  await service.audit({ ...entry, id: 'unknown', executorId: undefined }, m.guild);
+  await service.audit({ ...entry, id: 'unavailable', executorId: unrelated }, m.guild);
+  m.bot.roles.cache.set(ROLE_LOG_STAFF_ID, m.guild.roles.cache.get(ROLE_LOG_STAFF_ID));
+  await service.audit({ ...entry, id: 'bot', executorId: botId }, m.guild);
+  m.actor.user.bot = true;
+  m.actor.roles.cache.set(ROLE_LOG_STAFF_ID, m.guild.roles.cache.get(ROLE_LOG_STAFF_ID));
+  await service.audit({ ...entry, id: 'otherbot' }, m.guild);
+  assert.equal(m.messages.length, 1);
+});
+
+test('self-removal of staff role logs based on previous membership; self-grant does not', async () => {
+  const m = mock(), service = new AllowedRoleService(logger);
+  m.actor.roles.cache.delete(ROLE_LOG_STAFF_ID);
+  const entry = { action: 25, id: 'self-remove', executorId: actorId, targetId: actorId,
+    createdTimestamp: Date.now(), changes: [{ key: '$remove', new: [{ id: ROLE_LOG_STAFF_ID }, { id: unrelated }] }] };
+  await service.audit(entry, m.guild);
+  assert.equal(m.messages.length, 2);
+  m.actor.roles.cache.set(ROLE_LOG_STAFF_ID, m.guild.roles.cache.get(ROLE_LOG_STAFF_ID));
+  await service.audit({ ...entry, id: 'self-add', changes: [{ key: '$add', new: [{ id: ROLE_LOG_STAFF_ID }] }] }, m.guild);
+  assert.equal(m.messages.length, 2);
+});
+
+test('automatic temporary role restoration on rejoin stays silent', async () => {
+  const m = mock(), service = new AllowedRoleService(logger);
+  await service.change(m.guild, action('temp', 'tempgive', { durationMs: 60000 }));
+  m.target.roles.cache.delete(roleId);
+  await service.onMemberJoin(m.target);
+  assert.ok(m.target.roles.cache.has(roleId));
+  assert.equal(m.messages.length, 1);
+});
+
+test('queued staff logs survive membership changes, while legacy nonstaff and automatic logs are discarded', async () => {
+  const m = mock(), service = new AllowedRoleService(logger);
+  m.denyLog(true);
+  await service.change(m.guild, action('staff', 'give'));
+  const state = await service.read(m.guild);
+  const { staffActor, ...legacy } = state.outbox[0];
+  state.outbox.unshift(
+    { ...legacy, id: 'legacy-nonstaff', actorId: userId },
+    { ...legacy, id: 'legacy-auto', actorId: botId, type: 'expired', source: 'Automatic expiration' },
+  );
+  await service.save(m.guild, state);
+  m.actor.roles.cache.delete(ROLE_LOG_STAFF_ID);
+  m.denyLog(false);
+  await new AllowedRoleService(logger).reconcile(m.guild);
+  assert.equal(m.messages.length, 1);
+  assert.equal((await service.read(m.guild)).outbox.length, 0);
 });
