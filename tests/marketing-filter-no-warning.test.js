@@ -31,3 +31,13 @@ test('Normal messages and exempt roles still bypass marketing filter', async () 
     assert.equal(f.notices.length, 0);
   }
 });
+
+
+test('new no-links channel enforces the existing link filter and exemptions', async () => {
+  const blocked = fixture('https://example.com', '1584755895181648064');
+  assert.equal(await handleMarketingFilter(blocked.message), true);
+  assert.equal(blocked.deleted(), true);
+  assert.match(blocked.notices[0].content, /links are not allowed here/);
+  const allowed = fixture('https://example.com', '1584755895181648064', ['1513634231480483991']);
+  assert.equal(await handleMarketingFilter(allowed.message), false);
+});

@@ -1,16 +1,16 @@
 import { SlashCommandBuilder, MessageFlags } from 'discord.js';
 import { absenceService, parseAbsenceDuration, AbsenceError } from '../../services/absenceService.js';
-import { durationLabel } from '../../services/allowedRoleService.js';
 import { logger } from '../../utils/logger.js';
 
 export default {
   data: new SlashCommandBuilder()
     .setName('absence')
-    .setDescription('Set or end your own staff absence')
+    .setDescription('Request or end your own staff absence')
     .setDMPermission(false)
-    .addSubcommand(sub => sub.setName('set').setDescription('Set or update your absence')
-      .addStringOption(option => option.setName('duration').setDescription('How long? e.g. 7 (days), 3d, 12h, 1w').setRequired(true).setMaxLength(32)))
-    .addSubcommand(sub => sub.setName('remove').setDescription('End your absence and remove the absence role')),
+    .addSubcommand(sub => sub.setName('request').setDescription('Request an absence for administrator approval')
+      .addStringOption(option => option.setName('duration').setDescription('How long? e.g. 7 (days), 3d, 12h, 1w').setRequired(true).setMaxLength(32))
+      .addStringOption(option => option.setName('reason').setDescription('Why are you requesting absence?').setRequired(true).setMaxLength(1024)))
+    .addSubcommand(sub => sub.setName('remove').setDescription('End your absence or cancel a pending request')),
 
   async execute(interaction) {
     if (!interaction.guild || !absenceService.targetGuild(interaction.guild)) {
@@ -19,14 +19,20 @@ export default {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     try {
       const action = interaction.options.getSubcommand();
-      const duration = action === 'set' ? parseAbsenceDuration(interaction.options.getString('duration', true)) : null;
-      const result = await absenceService.change(interaction.guild, interaction.user.id, action, interaction.id, duration);
+      if (action === 'request') {
+        const duration = parseAbsenceDuration(interaction.options.getString('duration', true));
+        const reason = interaction.options.getString('reason', true);
+        const result = await absenceService.request(interaction.guild, interaction.user.id, interaction.id, duration, reason);
+        return interaction.editReply(result.queued
+          ? 'Your absence request has been saved. TigerBot will retry posting it in the absence log channel.'
+          : '✅ Your absence request has been submitted. An administrator must approve it before your absence starts.');
+      }
+      if (action !== 'remove') return interaction.editReply('Use /absence request to request an absence.');
+      const result = await absenceService.change(interaction.guild, interaction.user.id, 'remove', interaction.id);
+      if (result.cancelled) return interaction.editReply('✅ Your pending absence request was cancelled.');
       if (result.pending) return interaction.editReply('Your request was saved, but the role change has not completed yet. TigerBot will retry automatically.');
       if (result.duplicate) return interaction.editReply('Your absence request has already been recorded.');
-      const event = result.event;
-      let reply = event.type === 'remove' ? '✅ Your absence has ended and the absence role has been removed.'
-        : event.type === 'expire' ? 'Your absence has already expired.'
-        : '✅ Your absence has been ' + (event.type === 'update' ? 'updated' : 'set') + ' for **' + durationLabel(event.durationMs) + '**.\n**Expires:** <t:' + Math.floor(event.expiresAt / 1000) + ':F> (<t:' + Math.floor(event.expiresAt / 1000) + ':R>)';
+      let reply = '✅ Your absence has ended and the absence role has been removed.';
       if (result.logQueued) reply += '\nThe log is saved and will be retried when the log channel is available.';
       return interaction.editReply({ content: reply, allowedMentions: { parse: [] } });
     } catch (error) {
@@ -35,3 +41,4 @@ export default {
     }
   },
 };
+
