@@ -1,7 +1,10 @@
 import { logger } from '../utils/logger.js';
 
-// Highest to lowest. Only these six Tiger Market roles are managed.
+// Highest to lowest. Only these nine Tiger Market roles are managed.
 export const STAFF_NICKNAME_RANKS = Object.freeze([
+  ['1584367040930517205', 'Sr | Admin'],
+  ['1526333765633441943', 'Admin'],
+  ['1536862219407597660', 'Jr | Admin'],
   ['1584367528015306812', 'Sr | Mod'],
   ['1529312315504197822', 'Mod'],
   ['1536862034283593738', 'Jr | Mod'],
@@ -12,6 +15,19 @@ export const STAFF_NICKNAME_RANKS = Object.freeze([
 
 export function getStaffNicknameRank(member) {
   return STAFF_NICKNAME_RANKS.find(([id]) => member?.roles?.cache?.has(id))?.[1] ?? null;
+}
+
+// A role higher than every managed rank is exempt, even if the member
+// retains a number of lower staff roles. Compare real Discord hierarchy, not
+// raw positions (multiple roles can share the same numeric position).
+export function hasHigherStaffRole(member) {
+  const highestManaged = STAFF_NICKNAME_RANKS
+    .map(([id]) => member?.guild?.roles?.cache.get(id))
+    .filter(Boolean)
+    .reduce((highest, role) => !highest || role.comparePositionTo(highest) > 0 ? role : highest, null);
+  const highestMemberRole = member?.roles?.highest;
+  return Boolean(highestManaged && highestMemberRole &&
+    highestMemberRole.comparePositionTo(highestManaged) > 0);
 }
 
 export function buildStaffNickname(rank, displayName) {
@@ -41,7 +57,7 @@ export function registerStaffNicknameSync(client, log = logger) {
     const previous = pending.get(key) ?? Promise.resolve();
     const task = previous.then(async () => {
       const current = member.guild.members.cache.get(member.id);
-      if (!current || current.user.bot) return 'skipped';
+      if (!current || current.user.bot || hasHigherStaffRole(current)) return 'skipped';
 
       const rank = getStaffNicknameRank(current);
       if (!rank && !clearFormerRank) return 'skipped';
@@ -82,7 +98,7 @@ export function registerStaffNicknameSync(client, log = logger) {
       }
       const counts = { updated: 0, unchanged: 0, skipped: 0, blocked: 0, failed: 0 };
       for (const member of members.values()) {
-        if (member.user.bot || !getStaffNicknameRank(member)) continue;
+        if (member.user.bot || hasHigherStaffRole(member) || !getStaffNicknameRank(member)) continue;
         const result = await enqueue(member);
         counts[result]++;
       }
@@ -117,6 +133,12 @@ export function registerStaffNicknameSync(client, log = logger) {
   // Reconcile staff when a target guild becomes available after an outage.
   client.on('guildAvailable', guild => { void scanGuild(guild); });
   client.on('guildCreate', guild => { void scanGuild(guild); });
+  // If Discord's role order changes, reassess who is exempt.
+  client.on('roleUpdate', (oldRole, newRole) => {
+    if (oldRole.rawPosition !== newRole.rawPosition || oldRole.position !== newRole.position) {
+      void scanGuild(newRole.guild);
+    }
+  });
 
   return Promise.all([...client.guilds.cache.values()].map(scanGuild));
 }
