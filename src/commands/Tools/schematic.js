@@ -39,8 +39,8 @@ export default {
         .addStringOption((option) =>
           option.setName('title').setDescription('Title of the schematic').setRequired(true).setMaxLength(160)
         )
-        .addUserOption((option) =>
-          option.setName('credits').setDescription('Person to credit for the schematic').setRequired(true)
+        .addStringOption((option) =>
+          option.setName('credits').setDescription('Name or text to credit for the schematic').setRequired(true).setMaxLength(200)
         );
       for (let i = 1; i <= MAX_POST_IMAGES; i++) {
         subcommand.addAttachmentOption((option) =>
@@ -62,7 +62,8 @@ export default {
       try {
         const title = interaction.options.getString('title', true).trim().replace(/\s+/g, ' ');
         if (!title) return interaction.editReply('❌ Enter a schematic title.');
-        const credits = interaction.options.getUser('credits', true);
+        const credits = interaction.options.getString('credits', true).trim().replace(/\s+/g, ' ');
+        if (!credits) return interaction.editReply('❌ Enter the schematic credits.');
         const images = [];
         for (let i = 1; i <= MAX_POST_IMAGES; i++) {
           const attachment = interaction.options.getAttachment('image' + i, i === 1);
@@ -80,7 +81,7 @@ export default {
         const content = [
           '# <:cropped_circle_image2:1524074927530184905> Tigers stash <:cropped_circle_image2:1524074927530184905>',
           '## ' + escapeMarkdown(title),
-          '> ### (Credits to <@' + credits.id + '>)',
+          '> ### (Credits to ' + escapeMarkdown(credits) + ')',
           '',
           '> ***``Taking This Schematic and posting it in your own server without credit will result in immediate blacklist on 10+ servers``***',
         ].join('\n');
