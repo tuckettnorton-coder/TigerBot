@@ -301,3 +301,47 @@ test('queued staff logs survive membership changes, while legacy nonstaff and au
   assert.equal(m.messages.length, 1);
   assert.equal((await service.read(m.guild)).outbox.length, 0);
 });
+
+test('Discord-authorized staff can manage every approved role without native Manage Roles, permission bits or requester hierarchy', async () => {
+  const m = mock(), service = new AllowedRoleService(logger);
+  m.actorManage(false);
+  m.actor.roles.highest = pos(1);
+  m.target.roles.highest = pos(10);
+  for (const roleId of ALLOWED_ROLE_IDS) {
+    m.guild.roles.cache.get(roleId).permissions.bitfield = 64n;
+    await service.change(m.guild, action(roleId + '-give', 'give', { roleId, delegated: true }));
+    assert.ok(m.target.roles.cache.has(roleId));
+    await service.change(m.guild, action(roleId + '-remove', 'remove', { roleId, delegated: true }));
+    assert.ok(!m.target.roles.cache.has(roleId));
+    await service.change(m.guild, action(roleId + '-temp', 'tempgive', { roleId, delegated: true, durationMs: 60000 }));
+    assert.ok(m.target.roles.cache.has(roleId));
+    await service.change(m.guild, action(roleId + '-tempremove', 'tempremove', { roleId, delegated: true }));
+    assert.ok(!m.target.roles.cache.has(roleId));
+  }
+  assert.equal(m.messages.length, ALLOWED_ROLE_IDS.length * 4);
+  assert.equal(Object.keys((await service.read(m.guild)).temporary).length, 0);
+});
+
+test('delegation still requires current staff membership, an approved role and an editable bot role', async () => {
+  const m = mock(), service = new AllowedRoleService(logger);
+  m.actorManage(false);
+  await assert.rejects(service.change(m.guild, action('unrelated', 'give', { roleId: unrelated, delegated: true })), RoleInputError);
+  const role = m.guild.roles.cache.get(roleId);
+  role.editable = false;
+  await assert.rejects(service.change(m.guild, action('bot-hierarchy', 'give', { delegated: true })), RoleInputError);
+  role.editable = true;
+  m.actor.roles.cache.delete(ROLE_LOG_STAFF_ID);
+  await assert.rejects(service.change(m.guild, action('not-staff', 'give', { delegated: true })), RoleInputError);
+  assert.equal(m.mutations.length, 0);
+});
+
+test('delegated recovery drops a pending role change after staff access is revoked', async () => {
+  const m = mock(), service = new AllowedRoleService(logger);
+  m.actorManage(false); m.denyRoles(true);
+  assert.equal((await service.change(m.guild, action('pending-delegated', 'give', { delegated: true }))).pending, true);
+  m.actor.roles.cache.delete(ROLE_LOG_STAFF_ID);
+  m.denyRoles(false);
+  await new AllowedRoleService(logger).reconcile(m.guild);
+  assert.ok(!m.target.roles.cache.has(roleId));
+  assert.equal(Object.keys((await service.read(m.guild)).pending).length, 0);
+});

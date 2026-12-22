@@ -19,7 +19,7 @@ export default {
       }
       const result = await allowedRoleService.change(interaction.guild, {
         id: interaction.id, actorId: session.actorId, userId: session.userId, action: session.action,
-        roleId: interaction.values?.[0], durationMs: session.durationMs,
+        roleId: interaction.values?.[0], durationMs: session.durationMs, delegated: session.delegated === true,
       });
       if (result.pending) {
         return interaction.editReply({ content: '⏳ The role change is pending. TigerBot will retry if still authorized.', embeds: [], components: [] });

@@ -16,6 +16,12 @@ const roleAllowed = roleId => ALLOWED_ROLE_IDS.includes(roleId);
 const isStaffActor = (guild, member) => Boolean(member && member.id !== guild.client.user.id &&
   !member.user?.bot && member.roles.cache.has(ROLE_LOG_STAFF_ID));
 
+// Discord authorizes the slash command itself. Only current Tiger Market staff
+// can use that authorization to delegate the approved-role operations to the bot.
+export function canUseDelegatedRoleCommand(guild, actor) {
+  return Boolean(actor?.guild?.id === guild.id && isStaffActor(guild, actor));
+}
+
 export class RoleInputError extends Error {}
 
 export function parseRoleDuration(raw) {
@@ -39,7 +45,7 @@ export function durationLabel(ms) {
   return parts.join(' ') || '0s';
 }
 
-export function assertRoleAccess(guild, actor, target, role) {
+export function assertRoleAccess(guild, actor, target, role, delegated = false) {
   if (!role || !roleAllowed(role.id) || (role.guild?.id && role.guild.id !== guild.id)) {
     throw new RoleInputError('Only the eight configured roles can be changed.');
   }
@@ -47,8 +53,9 @@ export function assertRoleAccess(guild, actor, target, role) {
     throw new RoleInputError('Both users must be members of this server.');
   }
   const owner = actor.id === guild.ownerId;
-  if (!owner && !actor.permissions?.has('ManageRoles')) {
-    throw new RoleInputError('You need Manage Roles permission.');
+  const staffDelegated = delegated === true && canUseDelegatedRoleCommand(guild, actor);
+  if (!owner && !staffDelegated && !actor.permissions?.has('ManageRoles')) {
+    throw new RoleInputError('You need staff access to this command or Manage Roles permission.');
   }
   const bot = guild.members.me;
   if (!bot?.permissions?.has('ManageRoles') || role.managed || role.editable !== true ||
@@ -57,11 +64,19 @@ export function assertRoleAccess(guild, actor, target, role) {
     error.retryable = true;
     throw error;
   }
-  if (!owner) {
+  // Never let a delegated non-owner modify the server owner. The bot's
+  // own permissions and editable role hierarchy always apply.
+  if (!owner && target.id === guild.ownerId) {
+    throw new RoleInputError('You cannot manage the server owner.');
+  }
+  // Native Manage Roles and prefix invocations retain their original checks.
+  // An authorized staff slash invocation delegates only the eight allowlisted
+  // roles, regardless of the staff member's native permissions or rank.
+  if (!owner && !staffDelegated) {
     if (actor.roles.highest.comparePositionTo(role) <= 0) {
       throw new RoleInputError('You can only manage roles below your highest role.');
     }
-    if (target.id === guild.ownerId || (target.id !== actor.id && actor.roles.highest.comparePositionTo(target.roles.highest) <= 0)) {
+    if (target.id !== actor.id && actor.roles.highest.comparePositionTo(target.roles.highest) <= 0) {
       throw new RoleInputError('You cannot manage this member because of role hierarchy.');
     }
     // Do not let TigerBot grant permissions its requester does not possess.
@@ -238,7 +253,7 @@ export class AllowedRoleService {
     }
     if (held !== adding) {
       const actor = await this.fetchMember(guild, op.actorId);
-      try { assertRoleAccess(guild, actor, member, role); }
+      try { assertRoleAccess(guild, actor, member, role, op.delegated); }
       catch (error) {
         if (!(error instanceof RoleInputError) || error.retryable) throw error;
         // Do not retry a new role change if the requester lost permission.
@@ -283,7 +298,7 @@ export class AllowedRoleService {
       const [actor, member, role] = await Promise.all([
         this.fetchMember(guild, details.actorId), this.fetchMember(guild, details.userId), this.fetchRole(guild, details.roleId),
       ]);
-      assertRoleAccess(guild, actor, member, role);
+      assertRoleAccess(guild, actor, member, role, details.delegated);
       const temporary = state.temporary[key];
       const held = member.roles.cache.has(details.roleId);
       const at = Date.now();
