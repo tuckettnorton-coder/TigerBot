@@ -28,7 +28,7 @@ export default {
         return interaction.editReply({ content: '✅ This role change has already been recorded.', embeds: [], components: [] });
       }
       await interaction.editReply({
-        content: result.logQueued ? '✅ Role updated. The log will retry.' : '✅ Role updated and logged.',
+        content: result.logSkipped ? '✅ Role updated.' : result.logQueued ? '✅ Role updated. The log will retry.' : '✅ Role updated and logged.',
         embeds: [buildRoleLogEmbed(result.event)], components: [], allowedMentions: { parse: [] },
       });
     } catch (error) {
