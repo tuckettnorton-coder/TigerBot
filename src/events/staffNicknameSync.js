@@ -1,6 +1,7 @@
 import { logger } from '../utils/logger.js';
 
-// Highest to lowest. Only these nine Tiger Market roles are managed.
+// Only these fifteen Tiger Market roles are managed. Discord role hierarchy
+// decides precedence between assigned roles, including across staff sections.
 export const STAFF_NICKNAME_RANKS = Object.freeze([
   ['1584367040930517205', 'Sr | Admin'],
   ['1526333765633441943', 'Admin'],
@@ -11,10 +12,25 @@ export const STAFF_NICKNAME_RANKS = Object.freeze([
   ['1584367906718875748', 'Sr | Helper'],
   ['1505252058591138004', 'Helper'],
   ['1536860897509900389', 'Jr | Helper'],
+  ['1584368790723108946', 'Sr | SD'],
+  ['1536974145676513350', 'SD'],
+  ['1536974351272775720', 'Jr | SD'],
+  ['1584368409397694555', 'Sr | Build'],
+  ['1517213500655796265', 'Build'],
+  ['1536861272610709534', 'Jr | Build'],
 ].map(Object.freeze));
 
 export function getStaffNicknameRank(member) {
-  return STAFF_NICKNAME_RANKS.find(([id]) => member?.roles?.cache?.has(id))?.[1] ?? null;
+  let highestRole = null;
+  let highestRank = null;
+  for (const [id, rank] of STAFF_NICKNAME_RANKS) {
+    const role = member?.roles?.cache?.get(id);
+    if (role && (!highestRole || role.comparePositionTo(highestRole) > 0)) {
+      highestRole = role;
+      highestRank = rank;
+    }
+  }
+  return highestRank;
 }
 
 // A role higher than every managed rank is exempt, even if the member
