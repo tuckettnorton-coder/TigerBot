@@ -6,12 +6,15 @@ export const ALLOWED_ROLE_IDS = Object.freeze([
   '1571059236790599740', '1508954719006232806',
 ]);
 export const ROLE_LOG_CHANNEL_ID = '1584363054680907907';
+export const ROLE_LOG_STAFF_ID = '1513634231480483991';
 export const ROLE_AUDIT_PREFIX = '[TigerBot allowed-role]';
 export const ROLE_ACTIONS = Object.freeze(['give', 'remove', 'tempgive', 'tempremove']);
 const UNIT_MS = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
 const MAX_DURATION = 365 * UNIT_MS.d;
 const pairKey = (userId, roleId) => `${userId}:${roleId}`;
 const roleAllowed = roleId => ALLOWED_ROLE_IDS.includes(roleId);
+const isStaffActor = (guild, member) => Boolean(member && member.id !== guild.client.user.id &&
+  !member.user?.bot && member.roles.cache.has(ROLE_LOG_STAFF_ID));
 
 export class RoleInputError extends Error {}
 
@@ -128,7 +131,7 @@ export class AllowedRoleService {
   }
   targetGuild(guild) {
     return Boolean(guild?.channels?.cache?.has(ROLE_LOG_CHANNEL_ID) ||
-      ALLOWED_ROLE_IDS.some(id => guild?.roles?.cache?.has(id)));
+      guild?.roles?.cache?.has(ROLE_LOG_STAFF_ID) || ALLOWED_ROLE_IDS.some(id => guild?.roles?.cache?.has(id)));
   }
   key(guild) { return `allowed_role_management_v1_${guild.id}`; }
   async read(guild) {
@@ -157,8 +160,23 @@ export class AllowedRoleService {
     try { return await guild.roles.fetch(roleId); }
     catch (error) { if (Number(error?.code) === 10011) return null; throw error; }
   }
+  // Membership is checked on the executor, never on the recipient or assigned role.
+  async logActor(guild, actorId) {
+    if (!actorId || actorId === guild.client.user.id) return null;
+    try { return await this.fetchMember(guild, actorId); }
+    catch (error) {
+      this.logger.error('Could not verify role-change executor; skipping staff log:', error);
+      return null;
+    }
+  }
+  markProcessed(state, id) {
+    if (!state.sent.includes(id)) state.sent.push(id);
+    state.sent = state.sent.slice(-4000);
+  }
   addLog(state, event) {
-    if (!state.sent.includes(event.id) && !state.outbox.some(item => item.id === event.id)) state.outbox.push(event);
+    if (state.sent.includes(event.id) || state.outbox.some(item => item.id === event.id)) return;
+    if (event.staffActor === true) state.outbox.push(event);
+    else this.markProcessed(state, event.id); // Preserve idempotency even for silent actions.
   }
   async flush(guild, state) {
     if (!state.outbox.length) return;
@@ -168,11 +186,19 @@ export class AllowedRoleService {
     while (state.outbox.length) {
       const event = state.outbox[0];
       try {
+        // Old queued events predate the executor filter. Never deliver an
+        // unverified or automated log; new events retain action-time eligibility.
+        if (event.staffActor !== true &&
+            (event.staffActor === false || !isStaffActor(guild, await this.logActor(guild, event.actorId)))) {
+          state.outbox.shift();
+          this.markProcessed(state, event.id);
+          await this.save(guild, state);
+          continue;
+        }
         await channel.send({ embeds: [buildRoleLogEmbed(event)], allowedMentions: { parse: [] },
           nonce: createHash('sha256').update(event.id).digest('hex').slice(0, 24), enforceNonce: true });
         state.outbox.shift();
-        state.sent.push(event.id);
-        state.sent = state.sent.slice(-4000);
+        this.markProcessed(state, event.id);
         await this.save(guild, state);
       } catch (error) {
         this.logger.error('Role log delivery failed; will retry:', error);
@@ -200,8 +226,7 @@ export class AllowedRoleService {
       }
       delete state.temporary[key];
       delete state.pending[key];
-      this.addLog(state, { ...op, type: 'expired', actorId: guild.client.user.id, originalActor: op.actorId,
-        at: Date.now(), note: held ? 'Expired assignment removed' : 'Expired; role was not present' });
+      this.markProcessed(state, op.id); // Automatic expiration is not a staff action.
       await this.save(guild, state);
       return true;
     }
@@ -221,6 +246,10 @@ export class AllowedRoleService {
         await this.save(guild, state);
         return false;
       }
+      // Refresh eligibility before a retried mutation; persist it before the
+      // Discord call so recovery can retain the original executor decision.
+      op.staffActor = isStaffActor(guild, actor);
+      await this.save(guild, state);
       const text = `${ROLE_AUDIT_PREFIX} ${op.action} by ${op.actorId}`;
       if (adding) await member.roles.add(op.roleId, text);
       else await member.roles.remove(op.roleId, text);
@@ -232,6 +261,9 @@ export class AllowedRoleService {
       delete state.temporary[key];
     }
     delete state.pending[key];
+    if (typeof op.staffActor !== 'boolean') {
+      op.staffActor = isStaffActor(guild, await this.logActor(guild, op.actorId));
+    }
     this.addLog(state, op);
     await this.save(guild, state);
     return true;
@@ -279,7 +311,7 @@ export class AllowedRoleService {
         }
       }
       const op = { ...details, type, at, expiresAt, durationMs,
-        originalActor: temporary?.grantedBy, source: 'TigerBot command' };
+        originalActor: temporary?.grantedBy, source: 'TigerBot command', staffActor: isStaffActor(guild, actor) };
       state.pending[key] = op;
       await this.save(guild, state);
       try {
@@ -291,7 +323,7 @@ export class AllowedRoleService {
         return { pending: true, event: op };
       }
       await this.flush(guild, state);
-      return { event: op, logQueued: state.outbox.some(event => event.id === op.id) };
+      return { event: op, logSkipped: !op.staffActor, logQueued: state.outbox.some(event => event.id === op.id) };
     });
   }
 
@@ -309,12 +341,7 @@ export class AllowedRoleService {
       await member.roles.remove(temporary.roleId, `${ROLE_AUDIT_PREFIX} Temporary role expired`);
     }
     delete state.temporary[key];
-    this.addLog(state, {
-      id: `expire:${temporary.operationId}`, type: 'expired', userId: temporary.userId, roleId: temporary.roleId,
-      actorId: guild.client.user.id, originalActor: temporary.grantedBy,
-      expiresAt: temporary.expiresAt, durationMs: temporary.durationMs, at: Date.now(), source: 'Automatic expiration',
-      note: held && role ? undefined : 'The member or role was no longer present.',
-    });
+    // Timers still remove expired assignments, without a staff-action log.
     await this.save(guild, state);
   }
 
@@ -335,8 +362,9 @@ export class AllowedRoleService {
     });
   }
 
-  // Log native/manual and other bot role changes too, if Discord supplies an
-  // audit entry. Only trust the prefix when our own bot was the executor.
+  // Log every role in native Discord audit entries, but only for verified
+  // human Staff Team executors. Always reconcile tracked temporary assignments,
+  // including silent changes by non-staff and bots.
   async audit(entry, guild) {
     if (!this.targetGuild(guild) || entry.action !== 25) return;
     const actorId = entry.executorId || entry.executor?.id;
@@ -345,10 +373,18 @@ export class AllowedRoleService {
     if (!userId) return;
     const changes = (entry.changes || []).flatMap(change =>
       ['$add', '$remove'].includes(change.key) && Array.isArray(change.new ?? change.old)
-        ? (change.new ?? change.old).filter(role => roleAllowed(role.id)).map(role => ({ roleId: role.id, added: change.key === '$add' })) : []);
+        ? (change.new ?? change.old).filter(role => typeof role?.id === 'string').map(role => ({ roleId: role.id, added: change.key === '$add' })) : []);
     if (!changes.length) return;
     await this.lock(guild, async () => {
       const state = await this.read(guild);
+      const executor = await this.logActor(guild, actorId);
+      let staffActor = isStaffActor(guild, executor);
+      // A self-change to the Staff Team role is audited after the mutation.
+      // Derive the executor's prior membership from the change itself.
+      if (executor && !executor.user?.bot && actorId === userId) {
+        const selfStaffChange = changes.find(change => change.roleId === ROLE_LOG_STAFF_ID);
+        if (selfStaffChange) staffActor = !selfStaffChange.added;
+      }
       for (const { roleId, added } of changes) {
         const id = `audit:${entry.id}:${roleId}:${added}`;
         if (state.sent.includes(id) || state.outbox.some(event => event.id === id)) continue;
@@ -360,7 +396,7 @@ export class AllowedRoleService {
         this.addLog(state, {
           id, type: added ? 'give' : temporary ? 'tempremove' : 'remove', userId, roleId, actorId, at,
           expiresAt: !added ? temporary?.expiresAt : null, durationMs: !added ? temporary?.durationMs : null,
-          originalActor: temporary?.grantedBy, source: 'Discord audit log (external action)',
+          originalActor: temporary?.grantedBy, source: 'Discord audit log (external action)', staffActor,
           note: entry.reason || undefined,
         });
       }
@@ -382,12 +418,7 @@ export class AllowedRoleService {
           const role = await this.fetchRole(guild, temporary.roleId);
           if (role?.editable) {
             await member.roles.add(temporary.roleId, `${ROLE_AUDIT_PREFIX} Restore temporary role on rejoin`);
-            const at = Date.now();
-            this.addLog(state, { id: `rejoin:${temporary.operationId}:${member.joinedTimestamp || at}`,
-              type: 'tempgive', userId: member.id, roleId: temporary.roleId, actorId: guild.client.user.id,
-              originalActor: temporary.grantedBy, expiresAt: temporary.expiresAt,
-              durationMs: temporary.durationMs, at, source: 'Restored active temporary role on rejoin' });
-            await this.save(guild, state);
+            // Automatic restoration is not a staff action.
           }
         }
       }
