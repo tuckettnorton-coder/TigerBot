@@ -15,9 +15,9 @@ export const STAFF_NICKNAME_RANKS = Object.freeze([
   ['1584368790723108946', 'Sr SD'],
   ['1536974145676513350', 'SD'],
   ['1536974351272775720', 'Jr SD'],
-  ['1584368409397694555', 'Sr Build'],
-  ['1517213500655796265', 'Build'],
-  ['1536861272610709534', 'Jr Build'],
+  ['1584368409397694555', 'Sr Builder'],
+  ['1517213500655796265', 'Builder'],
+  ['1536861272610709534', 'Jr Builder'],
 ].map(Object.freeze));
 
 export function getStaffNicknameRank(member) {
