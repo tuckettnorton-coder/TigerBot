@@ -161,13 +161,6 @@ export class AllowedRoleService {
     if (!state.sent.includes(event.id) && !state.outbox.some(item => item.id === event.id)) state.outbox.push(event);
   }
   async flush(guild, state) {
-    // Drop legacy queued non-command logs as well as any future non-command entries.
-    const commandLogs = state.outbox.filter(event =>
-      event.source === 'TigerBot command' && ROLE_ACTIONS.includes(event.action) && event.type !== 'expired');
-    if (commandLogs.length !== state.outbox.length) {
-      state.outbox = commandLogs;
-      await this.save(guild, state);
-    }
     if (!state.outbox.length) return;
     const channel = guild.channels.cache.get(ROLE_LOG_CHANNEL_ID) ||
       await guild.channels.fetch(ROLE_LOG_CHANNEL_ID).catch(() => null);
@@ -207,6 +200,8 @@ export class AllowedRoleService {
       }
       delete state.temporary[key];
       delete state.pending[key];
+      this.addLog(state, { ...op, type: 'expired', actorId: guild.client.user.id, originalActor: op.actorId,
+        at: Date.now(), note: held ? 'Expired assignment removed' : 'Expired; role was not present' });
       await this.save(guild, state);
       return true;
     }
@@ -314,6 +309,12 @@ export class AllowedRoleService {
       await member.roles.remove(temporary.roleId, `${ROLE_AUDIT_PREFIX} Temporary role expired`);
     }
     delete state.temporary[key];
+    this.addLog(state, {
+      id: `expire:${temporary.operationId}`, type: 'expired', userId: temporary.userId, roleId: temporary.roleId,
+      actorId: guild.client.user.id, originalActor: temporary.grantedBy,
+      expiresAt: temporary.expiresAt, durationMs: temporary.durationMs, at: Date.now(), source: 'Automatic expiration',
+      note: held && role ? undefined : 'The member or role was no longer present.',
+    });
     await this.save(guild, state);
   }
 
@@ -334,8 +335,8 @@ export class AllowedRoleService {
     });
   }
 
-  // External changes update temporary-role tracking silently. Only our
-  // role commands enqueue log panels; ignore our own tagged role mutations.
+  // Log native/manual and other bot role changes too, if Discord supplies an
+  // audit entry. Only trust the prefix when our own bot was the executor.
   async audit(entry, guild) {
     if (!this.targetGuild(guild) || entry.action !== 25) return;
     const actorId = entry.executorId || entry.executor?.id;
@@ -356,10 +357,16 @@ export class AllowedRoleService {
         const recorded = state.temporary[key];
         const temporary = recorded && at >= recorded.grantedAt ? recorded : null;
         if (temporary) delete state.temporary[key];
+        this.addLog(state, {
+          id, type: added ? 'give' : temporary ? 'tempremove' : 'remove', userId, roleId, actorId, at,
+          expiresAt: !added ? temporary?.expiresAt : null, durationMs: !added ? temporary?.durationMs : null,
+          originalActor: temporary?.grantedBy, source: 'Discord audit log (external action)',
+          note: entry.reason || undefined,
+        });
       }
       await this.save(guild, state);
       await this.flush(guild, state);
-    }).catch(error => this.logger.error('External allowed-role tracking sync failed:', error));
+    }).catch(error => this.logger.error('External allowed-role audit log failed:', error));
   }
 
   async onMemberJoin(member) {
@@ -375,6 +382,12 @@ export class AllowedRoleService {
           const role = await this.fetchRole(guild, temporary.roleId);
           if (role?.editable) {
             await member.roles.add(temporary.roleId, `${ROLE_AUDIT_PREFIX} Restore temporary role on rejoin`);
+            const at = Date.now();
+            this.addLog(state, { id: `rejoin:${temporary.operationId}:${member.joinedTimestamp || at}`,
+              type: 'tempgive', userId: member.id, roleId: temporary.roleId, actorId: guild.client.user.id,
+              originalActor: temporary.grantedBy, expiresAt: temporary.expiresAt,
+              durationMs: temporary.durationMs, at, source: 'Restored active temporary role on rejoin' });
+            await this.save(guild, state);
           }
         }
       }
