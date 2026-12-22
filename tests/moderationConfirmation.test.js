@@ -72,3 +72,24 @@ test('each punishment and reversal command uses private defer and plain-text con
   assert.equal((handlers.match(/await confirmModerationAction\(interaction,/g) || []).length, 2);
   assert.doesNotMatch(handlers, /successEmbed\(/);
 });
+
+test('only ban and kick register optional proof uploads, forward the attachment, and retain private confirmations', async () => {
+  for (const name of ['ban', 'kick']) {
+    const source = await readFile(new URL(`../src/commands/Moderation/${name}.js`, import.meta.url), 'utf8');
+    assert.match(source, /addAttachmentOption\(\(option\) =>\s*option\.setName\("proof"\)/);
+    assert.match(source, /getAttachment\?\.\("proof"\)/);
+    assert.match(source, /reason,\s*proof,\s*\}\);/);
+  }
+  for (const name of ['timeout', 'untimeout', 'warn', 'unban']) {
+    const source = await readFile(new URL(`../src/commands/Moderation/${name}.js`, import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /setName\("proof"\)/);
+  }
+  const service = await readFile(new URL('../src/services/moderation/moderationService.js', import.meta.url), 'utf8');
+  for (const kind of ['ban', 'kick']) {
+    assert.match(service, new RegExp(`const proofId = await prepareProof\\(guild, '${kind}'`));
+  }
+  assert.equal((service.match(/moderatorAuditReason\(moderator\.id, reason, proofId\)/g) || []).length, 2);
+  // The evidence reference is only in the Discord audit reason, never the member's DM.
+  assert.match(service, /withRemovalNotice\(user, \{ guild, action: 'ban', reason \}/);
+  assert.match(service, /withRemovalNotice\(member\.user, \{ guild, action: 'kick', reason \}/);
+});

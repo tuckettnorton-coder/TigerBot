@@ -5,6 +5,7 @@ import { logger } from '../../utils/logger.js';
 import { TitanBotError, ErrorTypes } from '../../utils/errorHandler.js';
 import { logModerationAction } from '../../utils/moderation.js';
 import { moderatorAuditReason } from './moderationAuditLogger.js';
+import { storeModerationProof, ModerationProofError } from './moderationProof.js';
 import { sendPunishmentNotice, withRemovalNotice } from '../../utils/punishmentNotice.js';
 import { getFromDb, setInDb } from '../../utils/database.js';
 
@@ -30,6 +31,17 @@ function getTargetLabel(target) {
 
 function getHighestRole(member) {
   return member?.roles?.highest ?? null;
+}
+
+async function prepareProof(guild, action, targetId, moderatorId, attachment) {
+  try {
+    return await storeModerationProof(guild, { action, targetId, moderatorId }, attachment);
+  } catch (error) {
+    if (error instanceof ModerationProofError) {
+      throw new TitanBotError(error.message, ErrorTypes.USER_INPUT, error.message);
+    }
+    throw error;
+  }
 }
 
 export class ModerationService {
@@ -199,7 +211,8 @@ export class ModerationService {
     user,
     moderator,
     reason = 'No reason provided',
-    deleteDays = 0
+    deleteDays = 0,
+    proof = null
   }) {
     try {
       if (!guild || !user || !moderator) {
@@ -236,8 +249,9 @@ export class ModerationService {
         }
       }
 
+      const proofId = await prepareProof(guild, 'ban', user.id, moderator.id, proof);
       const { dmStatus } = await withRemovalNotice(user, { guild, action: 'ban', reason },
-        () => guild.members.ban(user.id, { reason: moderatorAuditReason(moderator.id, reason) }));
+        () => guild.members.ban(user.id, { reason: moderatorAuditReason(moderator.id, reason, proofId) }));
 
       const caseId = await logModerationAction({
         client: guild.client,
@@ -275,7 +289,8 @@ export class ModerationService {
     guild,
     member,
     moderator,
-    reason = 'No reason provided'
+    reason = 'No reason provided',
+    proof = null
   }) {
     try {
       if (!guild || !member || !moderator) {
@@ -298,8 +313,9 @@ export class ModerationService {
         );
       }
 
+      const proofId = await prepareProof(guild, 'kick', member.id, moderator.id, proof);
       const { dmStatus } = await withRemovalNotice(member.user, { guild, action: 'kick', reason },
-        () => member.kick(moderatorAuditReason(moderator.id, reason)));
+        () => member.kick(moderatorAuditReason(moderator.id, reason, proofId)));
 
       const caseId = await logModerationAction({
         client: guild.client,

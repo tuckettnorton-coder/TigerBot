@@ -4,6 +4,7 @@ import {
   MODERATION_LOG_CHANNELS, ModerationAuditLogger, buildModerationEmbed,
   classifyModerationEntry, moderatorAuditReason,
 } from '../src/services/moderation/moderationAuditLogger.js';
+import { MAX_PROOF_BYTES, storeModerationProof, loadModerationProof, ModerationProofError } from '../src/services/moderation/moderationProof.js';
 
 const human = '111111111111111111';
 const bot = '222222222222222222';
@@ -21,7 +22,7 @@ function audit(action, overrides = {}) {
 }
 function field(embed, name) { return embed.fields.find(f => f.name === name)?.value; }
 function mock(initial = null) {
-  let stored = initial;
+  const stored = new Map(initial ? [['moderation_dedicated_audit_v1_guild', initial]] : []);
   let fail = false;
   let page = [];
   const sent = [];
@@ -36,15 +37,16 @@ function mock(initial = null) {
     id: 'guild', available: true,
     channels: { cache: channels, fetch: async id => channels.get(id) },
     client: { user: { id: bot }, db: {
-      async get() { return stored ? structuredClone(stored) : null; },
-      async set(key, data) { stored = structuredClone(data); },
+      async get(key) { return stored.has(key) ? structuredClone(stored.get(key)) : null; },
+      async set(key, data) { stored.set(key, structuredClone(data)); return true; },
+      async delete(key) { return stored.delete(key); },
     } },
     async fetchAuditLogs({ before, limit }) {
       return { entries: new Map(page.filter(e => !before || BigInt(e.id) < BigInt(before))
         .sort((a, b) => BigInt(a.id) > BigInt(b.id) ? -1 : 1).slice(0, limit).map(e => [e.id, e])) };
     },
   };
-  return { guild, sent, setFail: value => { fail = value; }, setEntries: value => { page = value; } };
+  return { guild, sent, stored, setFail: value => { fail = value; }, setEntries: value => { page = value; } };
 }
 const logger = { error() {} };
 
@@ -135,4 +137,87 @@ test('dedicated ban, kick and timeout panels omit Source and keep concise durati
     assert.ok(field(embed, 'Action time'));
     assert.match(embed.footer.text, /Audit ID:/);
   }
+});
+
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jT1sAAAAASUVORK5CYII=', 'base64');
+const uploadedImage = { size: png.length, url: 'https://cdn.discordapp.com/attachments/123/456/screenshot.png' };
+const fakeImageFetch = async () => new Response(png, { status: 200 });
+const proofDetails = action => ({ action, targetId: target, moderatorId: human });
+const ownAudit = (action, proofId, overrides = {}) => audit(action, {
+  executorId: bot, executor: { id: bot, bot: true }, reason: moderatorAuditReason(human, 'Screenshot proof', proofId),
+  ...overrides,
+});
+
+test('ban and kick upload their own proof in the existing audit panel; no proof metadata appears in the reason', async () => {
+  const m = mock();
+  const service = new ModerationAuditLogger(logger, at - 1000);
+  for (const [kind, action] of [['ban', 22], ['kick', 20]]) {
+    const id = await storeModerationProof(m.guild, proofDetails(kind), uploadedImage, fakeImageFetch);
+    const entry = ownAudit(action, id);
+    await service.handleEntry(entry, m.guild);
+    await service.handleEntry(entry, m.guild);
+    const { id: channelId, payload } = m.sent.at(-1);
+    assert.equal(channelId, MODERATION_LOG_CHANNELS[kind]);
+    assert.equal(payload.embeds[0].image.url, 'attachment://proof.png');
+    assert.equal(payload.files[0].name, 'proof.png');
+    assert.deepEqual(payload.files[0].attachment, png);
+    assert.equal(field(payload.embeds[0], 'Reason'), 'Screenshot proof');
+    assert.match(field(payload.embeds[0], 'Moderator / executor'), new RegExp(human));
+    assert.equal(await loadModerationProof(m.guild, id, proofDetails(kind)), null);
+  }
+  assert.equal(m.sent.length, 2);
+});
+
+test('proof survives a failed log upload and restart; exact audit entry retries without a duplicate', async () => {
+  const m = mock();
+  const id = await storeModerationProof(m.guild, proofDetails('kick'), uploadedImage, fakeImageFetch);
+  const entry = ownAudit(20, id);
+  m.setFail(true);
+  await assert.rejects(new ModerationAuditLogger(logger, at - 1000).handleEntry(entry, m.guild));
+  assert.ok(await loadModerationProof(m.guild, id, proofDetails('kick')));
+  m.setEntries([entry]);
+  m.setFail(false);
+  const restarted = new ModerationAuditLogger(logger, at + 1000);
+  await restarted.reconcile(m.guild);
+  await restarted.reconcile(m.guild);
+  assert.equal(m.sent.length, 1);
+  assert.deepEqual(m.sent[0].payload.files[0].attachment, png);
+});
+
+test('proof stays bound to its guild, target, staff member, action, and trusted bot executor', async () => {
+  const m = mock();
+  const id = await storeModerationProof(m.guild, proofDetails('ban'), uploadedImage, fakeImageFetch);
+  const service = new ModerationAuditLogger(logger, at - 1000);
+  assert.equal(await loadModerationProof({ ...m.guild, id: 'another-guild' }, id, proofDetails('ban')), null);
+  assert.equal(await loadModerationProof(m.guild, id, { ...proofDetails('ban'), moderatorId: externalBot }), null);
+  await service.handleEntry(ownAudit(22, id, { executorId: externalBot, executor: { id: externalBot, bot: true } }), m.guild);
+  await service.handleEntry(ownAudit(20, id), m.guild);
+  await service.handleEntry(ownAudit(22, id, { targetId: externalBot }), m.guild);
+  assert.ok(m.sent.every(({ payload }) => !payload.files && !payload.embeds[0].image));
+  assert.ok(await loadModerationProof(m.guild, id, proofDetails('ban')));
+  await service.handleEntry(ownAudit(22, id), m.guild);
+  assert.deepEqual(m.sent.at(-1).payload.files[0].attachment, png);
+});
+
+test('no proof keeps prior behavior; invalid, oversized or non-Discord uploads are rejected before punishment', async () => {
+  const m = mock();
+  assert.equal(await storeModerationProof(m.guild, proofDetails('ban'), null), null);
+  await assert.rejects(storeModerationProof(m.guild, proofDetails('ban'), { ...uploadedImage, size: MAX_PROOF_BYTES + 1 }, fakeImageFetch), ModerationProofError);
+  await assert.rejects(storeModerationProof(m.guild, proofDetails('ban'), { ...uploadedImage, url: 'https://example.com/proof.png' }, fakeImageFetch), ModerationProofError);
+  await assert.rejects(storeModerationProof(m.guild, proofDetails('ban'), uploadedImage, async () => new Response('not an image')), ModerationProofError);
+  assert.equal(m.stored.size, 0);
+  await new ModerationAuditLogger(logger, at - 1000).handleEntry(ownAudit(22, null), m.guild);
+  assert.equal(m.sent[0].payload.files, undefined);
+  assert.equal(m.sent[0].payload.embeds[0].image, undefined);
+  assert.equal(field(m.sent[0].payload.embeds[0], 'Reason'), 'Screenshot proof');
+  assert.equal(field(m.sent[0].payload.embeds[0], 'Proof'), undefined);
+  const limited = moderatorAuditReason(human, 'x'.repeat(600), 'a'.repeat(32));
+  assert.ok(limited.length <= 512);
+  assert.match(limited, /proof:a{32}/);
+});
+
+test('storage failure prevents the proof-bearing action from proceeding', async () => {
+  const m = mock();
+  m.guild.client.db.set = async () => false;
+  await assert.rejects(storeModerationProof(m.guild, proofDetails('ban'), uploadedImage, fakeImageFetch), /Could not save the proof image/);
 });

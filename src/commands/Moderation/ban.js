@@ -16,6 +16,9 @@ export default {
         )
         .addStringOption((option) =>
             option.setName("reason").setDescription("Reason for the ban"),
+        )
+        .addAttachmentOption((option) =>
+            option.setName("proof").setDescription("Optional proof image (PNG, JPEG, GIF, WebP; up to 8 MB)"),
         ),
     category: "moderation",
 
@@ -25,6 +28,7 @@ export default {
 
         const user = interaction.options.getUser("target");
         const reason = interaction.options.getString("reason") || "No reason provided";
+        const proof = interaction.options.getAttachment?.("proof") ?? null;
 
         if (!user) {
             throw new TitanBotError(
@@ -57,6 +61,7 @@ export default {
             user,
             moderator: interaction.member,
             reason,
+            proof,
         });
 
         await ModerationService.recordWeeklyAction(interaction.guildId, interaction.user.id, 'ban');

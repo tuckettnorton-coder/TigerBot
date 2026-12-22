@@ -16,6 +16,9 @@ export default {
         )
         .addStringOption((option) =>
             option.setName("reason").setDescription("Reason for the kick"),
+        )
+        .addAttachmentOption((option) =>
+            option.setName("proof").setDescription("Optional proof image (PNG, JPEG, GIF, WebP; up to 8 MB)"),
         ),
     category: "moderation",
 
@@ -26,6 +29,7 @@ export default {
         const targetUser = interaction.options.getUser("target");
         const member = interaction.options.getMember("target");
         const reason = interaction.options.getString("reason") || "No reason provided";
+        const proof = interaction.options.getAttachment?.("proof") ?? null;
 
         if (!targetUser) {
             throw new TitanBotError(
@@ -68,6 +72,7 @@ export default {
             member,
             moderator: interaction.member,
             reason,
+            proof,
         });
 
         await ModerationService.recordWeeklyAction(interaction.guildId, interaction.user.id, 'kick');
