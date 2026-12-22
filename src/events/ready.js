@@ -11,6 +11,7 @@ import { sponsorService } from "../services/sponsorService.js";
 import { allowedRoleService } from "../services/allowedRoleService.js";
 import { absenceService } from "../services/absenceService.js";
 import { migrateBuildingBuilderRole } from "../commands/Utility/building-update.js";
+import { reconcileSpawnerTicketPermissions } from "../services/ticketService.js";
 import { restoreCountdowns } from "../handlers/countdownButtons.js";
 
 export default {
@@ -44,6 +45,13 @@ export default {
 
       if (client.config?.features?.music) {
         initRiffyAfterReady(client);
+      }
+
+      try {
+        const result = await reconcileSpawnerTicketPermissions(client);
+        startupLog(`Spawner ticket permissions: removed old Staff Team grants from ${result.updated} ticket(s), ${result.errors} error(s).`);
+      } catch (error) {
+        logger.warn('Could not reconcile spawner ticket permissions:', error);
       }
 
       const ticketPanelSummary = await reconcileTicketPanels(client);

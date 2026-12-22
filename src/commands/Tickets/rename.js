@@ -1,15 +1,18 @@
 import { PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
-import { getTicketFromChannel } from '../../services/ticketService.js';
-import { BUILDER_TICKET_STAFF_ROLE_ID } from '../../config/ticketTypes.js';
+import { getTicketFromChannel, isStaffForTicket } from '../../services/ticketService.js';
+import { BUILDER_TICKET_STAFF_ROLE_ID, TICKET_TYPES } from '../../config/ticketTypes.js';
 import { ticketLifecycleLogger, TICKET_LIFECYCLE_REASON_PREFIX } from '../../services/tickets/ticketLifecycleLogger.js';
 
 export function canRenameTicket(member, channel, ticket) {
   if (!member || !ticket) return false;
   const isAdmin = member.permissions?.has(PermissionFlagsBits.Administrator);
+  const canManageChannels = channel.permissionsFor(member)?.has(PermissionFlagsBits.ManageChannels);
+  if (ticket.typeId === 'buying_selling_spawners') {
+    return Boolean(isAdmin || canManageChannels || isStaffForTicket(member, TICKET_TYPES[ticket.typeId]));
+  }
   const isStaffRole = member.roles?.cache?.has('1513634231480483991');
   const isBuilderStaff = ['building_services', 'digging_services'].includes(ticket.typeId) &&
     member.roles?.cache?.has(BUILDER_TICKET_STAFF_ROLE_ID);
-  const canManageChannels = channel.permissionsFor(member)?.has(PermissionFlagsBits.ManageChannels);
   return Boolean(isAdmin || isStaffRole || isBuilderStaff || canManageChannels);
 }
 
@@ -69,3 +72,4 @@ export default {
     }
   },
 };
+

@@ -32,7 +32,7 @@ export const TICKET_TYPES = {
     ],
   },
   buying_selling_spawners: {
-    label: 'Buying/Selling Spawners', emoji: '💸', description: 'Click this to buy or sell spawners', categoryName: 'Buyer/Sellar', pingRoles: ['1513634231480483991'], accessRoles: ['1505252058591138004', 'Buyer/Seller'], welcomeMessage: '{user} Welcome a ||<@&1513634231480483991>|| will get to you shortly.',
+    label: 'Buying/Selling Spawners', emoji: '💸', description: 'Click this to buy or sell spawners', categoryName: 'Buyer/Sellar', pingRoles: ['1513634231480483991'], pingOnlyRoles: ['1513634231480483991'], accessRoles: ['1505252058591138004', 'Buyer/Seller'], welcomeMessage: '{user} Welcome a ||<@&1513634231480483991>|| will get to you shortly.',
     form: [{ id:'ign',label:'IGN',required:true,placeholder:'IGN' },{ id:'buy_or_sell',label:'Buy or Sell',required:true,placeholder:'Selected from dropdown' },{ id:'amount',label:'Amount (Minimum 3 Spawners)',required:true,placeholder:'Selected from dropdown' },{ id:'spawner_type',label:'What type of spawner?',required:true,placeholder:'Selected from dropdown' }],
   },
   claim_giveaway: { label:'Claim Giveaway',emoji:'🎉',description:'Click this to claim Giveaway',categoryName:'Giveaway',pingRoles: ['1513634231480483991'], accessRoles: ['1505252058591138004', '1536860897509900389'],welcomeMessage: '{user} Welcome a ||<@&1513634231480483991>|| will get to you shortly.',form:[{id:'hosted_by',label:'Who hosted the giveaway?',required:true,placeholder:'Example: Tiger'},{id:'win_amount',label:'How much did you win?',required:true,placeholder:'Enter the amount you won'},{id:'win_ss',label:'Send a SS of the win in ticket',required:true,placeholder:'Yes/Ok'},{id:'ign',label:'IGN',required:true,placeholder:'IGN'}] },
@@ -86,3 +86,4 @@ export const TICKET_TYPES = {
   sponsor_giveaway: { label:'Sponsor a giveaway',emoji:'😽',description:'Click this for to Sponsor a giveaway',categoryName:'Sponsor a giveaway',pingRoles: ['1513634231480483991'], accessRoles: ['1505252058591138004'],welcomeMessage: '{user} Welcome a ||<@&1513634231480483991>|| will get to you shortly.',form:[{id:'sponsor_amount',label:'How much are you looking to sponsor?',required:true,placeholder:'Enter your Here'}] },
 };
 export const TICKET_BY_ID = TICKET_TYPES;
+

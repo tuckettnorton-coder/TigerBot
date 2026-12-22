@@ -33,19 +33,26 @@ function ticketDefinitionFromCategory(categoryName) {
 
 const UNIVERSAL_TICKET_STAFF_ROLE_ID = '1513634231480483991';
 
+// Notification roles normally also receive ticket access. A ticket can
+// explicitly designate a role as ping-only without affecting other services.
+export function resolveTicketAccessRoles(guild, ticket) {
+  const pingOnly = new Set(ticket.pingOnlyRoles || []);
+  return [...new Map(resolveRoles(guild, [
+    ...(ticket.pingRoles || []),
+    ...(ticket.accessRoles || []),
+  ]).filter(role => !pingOnly.has(role.id)).map(role => [role.id, role])).values()];
+}
+
 export function isStaffForTicket(member, ticket) {
   if (!member || !ticket) return false;
   if (member.permissions?.has(PermissionFlagsBits.Administrator)) return true;
   if (ticket.supportUsers?.includes(member.id)) return true;
 
-  // This role is allowed to use the ticket control buttons on every ticket,
-  // including Close, Calculate, and Add User.
-  if (member.roles?.cache?.has(UNIVERSAL_TICKET_STAFF_ROLE_ID)) return true;
+  // Universal staff controls remain enabled except where the role is ping-only.
+  if (!ticket.pingOnlyRoles?.includes(UNIVERSAL_TICKET_STAFF_ROLE_ID) &&
+      member.roles?.cache?.has(UNIVERSAL_TICKET_STAFF_ROLE_ID)) return true;
 
-  const staffRoles = resolveRoles(member.guild, [
-    ...(ticket.pingRoles || []),
-    ...(ticket.accessRoles || []),
-  ]);
+  const staffRoles = resolveTicketAccessRoles(member.guild, ticket);
   return staffRoles.some((role) => member.roles.cache.has(role.id));
 }
 
@@ -76,6 +83,42 @@ export function getTicketFromChannel(channel) {
   if (!code || !categoryName || !openerOverwrite) return null;
 
   return { typeId, openerId: openerOverwrite.id, categoryName: TICKET_TYPES[typeId]?.categoryName || categoryName, claimedBy: null, code };
+}
+
+// Remove the old grant from open buying/selling tickets on startup. Only
+// the configured ping-only role overwrite is touched; participants, other
+// role overwrites, category permissions and ticket content are untouched.
+export async function reconcileSpawnerTicketPermissions(client) {
+  const definition = TICKET_TYPES.buying_selling_spawners;
+  const roleId = UNIVERSAL_TICKET_STAFF_ROLE_ID;
+  if (!definition.pingOnlyRoles?.includes(roleId)) return { updated: 0, errors: 0 };
+  let updated = 0, errors = 0;
+  for (const guild of client.guilds.cache.values()) {
+    if (!guild.roles.cache.has(roleId)) continue;
+    try { await guild.channels.fetch(); }
+    catch (error) {
+      errors += 1;
+      console.warn('Could not fetch tickets to update spawner permissions:', error);
+      continue;
+    }
+    for (const channel of guild.channels.cache.values()) {
+      if (channel.type !== ChannelType.GuildText) continue;
+      const overwrite = channel.permissionOverwrites?.cache.get(roleId);
+      // Keep deny-only overwrites, which grant no access.
+      if (!overwrite || overwrite.type !== OverwriteType.Role || overwrite.allow?.bitfield === 0n) continue;
+      const explicitlyTagged = /\| Ticket service:\s*buying_selling_spawners(?:\s|$)/.test(channel.topic || '') &&
+        /^Ticket owner:\s*\d{17,20}\b/.test(channel.topic || '');
+      if (!explicitlyTagged && getTicketFromChannel(channel)?.typeId !== 'buying_selling_spawners') continue;
+      try {
+        await channel.permissionOverwrites.delete(roleId, 'TigerBot: Staff Team is ping-only for buying/selling spawner tickets');
+        updated += 1;
+      } catch (error) {
+        errors += 1;
+        console.warn('Could not remove ping-only role permission from ticket ' + channel.id + ':', error);
+      }
+    }
+  }
+  return { updated, errors };
 }
 
 function categoryByName(guild, name) {
@@ -178,8 +221,7 @@ export async function createTicketChannel({ guild, user, typeId, answers = {} })
   }
 
   const pingRoles = resolveRoles(guild, ticket.pingRoles);
-  const accessRoles = resolveRoles(guild, ticket.accessRoles || []);
-  const supportRoles = [...new Map([...pingRoles, ...accessRoles].map((role) => [role.id, role])).values()];
+  const supportRoles = resolveTicketAccessRoles(guild, ticket);
   const supportUsers = [...new Set(ticket.supportUsers || [])].filter((id) => id !== user.id);
 
   let code; let name;
