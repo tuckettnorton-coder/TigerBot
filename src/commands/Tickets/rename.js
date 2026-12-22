@@ -7,8 +7,9 @@ export function canRenameTicket(member, channel, ticket) {
   if (!member || !ticket) return false;
   const isAdmin = member.permissions?.has(PermissionFlagsBits.Administrator);
   const canManageChannels = channel.permissionsFor(member)?.has(PermissionFlagsBits.ManageChannels);
-  if (ticket.typeId === 'buying_selling_spawners') {
-    return Boolean(isAdmin || canManageChannels || isStaffForTicket(member, TICKET_TYPES[ticket.typeId]));
+  const definition = TICKET_TYPES[ticket.typeId];
+  if (definition?.pingOnlyRoles?.includes('1513634231480483991')) {
+    return Boolean(isAdmin || canManageChannels || isStaffForTicket(member, definition));
   }
   const isStaffRole = member.roles?.cache?.has('1513634231480483991');
   const isBuilderStaff = ['building_services', 'digging_services'].includes(ticket.typeId) &&
