@@ -1,7 +1,15 @@
-import { PermissionFlagsBits, ActionRowBuilder, SlashCommandBuilder, StringSelectMenuBuilder, StringSelectMenuOptionBuilder } from 'discord.js';
+import { PermissionFlagsBits, ActionRowBuilder, SlashCommandBuilder, StringSelectMenuBuilder, StringSelectMenuOptionBuilder, escapeMarkdown } from 'discord.js';
 import { mkdir } from 'fs/promises';
 import { addSchematic, listSchematics, MAX_OPTIONS } from '../../services/schematicService.js';
 import { postSchematicPanel } from '../../services/schematicPanelService.js';
+
+const SCHEMATIC_POST_CHANNEL_ID = '1555262692896284744';
+const MAX_POST_IMAGES = 10;
+
+function isImageAttachment(attachment) {
+  if (attachment.contentType) return attachment.contentType.toLowerCase().startsWith('image/');
+  return /\.(?:png|jpe?g|gif|webp|avif|bmp)$/i.test(attachment.name || '');
+}
 
 export default {
   data: new SlashCommandBuilder()
@@ -24,7 +32,23 @@ export default {
     )
     .addSubcommand((subcommand) =>
       subcommand.setName('remove').setDescription('Remove a schematic from the library')
-    ),
+    )
+    .addSubcommand((subcommand) => {
+      subcommand.setName('post')
+        .setDescription('Post a schematic showcase with credits and images')
+        .addStringOption((option) =>
+          option.setName('title').setDescription('Title of the schematic').setRequired(true).setMaxLength(160)
+        )
+        .addUserOption((option) =>
+          option.setName('credits').setDescription('Person to credit for the schematic').setRequired(true)
+        );
+      for (let i = 1; i <= MAX_POST_IMAGES; i++) {
+        subcommand.addAttachmentOption((option) =>
+          option.setName('image' + i).setDescription('Schematic image ' + i).setRequired(i === 1)
+        );
+      }
+      return subcommand;
+    }),
 
   async execute(interaction, _guildConfig, client) {
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
@@ -32,6 +56,45 @@ export default {
     }
 
     const subcommand = interaction.options.getSubcommand();
+
+    if (subcommand === 'post') {
+      await interaction.deferReply({ ephemeral: true });
+      try {
+        const title = interaction.options.getString('title', true).trim().replace(/\s+/g, ' ');
+        if (!title) return interaction.editReply('❌ Enter a schematic title.');
+        const credits = interaction.options.getUser('credits', true);
+        const images = [];
+        for (let i = 1; i <= MAX_POST_IMAGES; i++) {
+          const attachment = interaction.options.getAttachment('image' + i, i === 1);
+          if (attachment) images.push(attachment);
+        }
+        if (!images.length || images.some((attachment) => !isImageAttachment(attachment))) {
+          return interaction.editReply('❌ Please attach valid images only.');
+        }
+
+        const channel = await client.channels.fetch(SCHEMATIC_POST_CHANNEL_ID);
+        if (!channel || channel.guildId !== interaction.guildId || typeof channel.send !== 'function') {
+          return interaction.editReply('❌ The schematic showcase channel is not available in this server.');
+        }
+
+        const content = [
+          '# <:cropped_circle_image2:1524074927530184905> Tigers stash <:cropped_circle_image2:1524074927530184905>',
+          '## ' + escapeMarkdown(title),
+          '> ### (Credits to <@' + credits.id + '>)',
+          '',
+          '> ***``Taking This Schematic and posting it in your own server without credit will result in immediate blacklist on 10+ servers``***',
+        ].join('\n');
+
+        const posted = await channel.send({
+          content,
+          files: images.map((image) => ({ attachment: image.url, name: image.name })),
+          allowedMentions: { parse: [] },
+        });
+        return interaction.editReply('✅ Schematic posted in <#' + channel.id + '>.' + (posted.url ? '\n' + posted.url : ''));
+      } catch (error) {
+        return interaction.editReply('❌ Failed to post the schematic: ' + error.message);
+      }
+    }
 
     if (subcommand === 'panel') {
       await interaction.deferReply({ ephemeral: true });
