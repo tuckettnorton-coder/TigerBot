@@ -16,19 +16,29 @@ function parsePrice(value) {
   return parsed;
 }
 
+const NUMBER_WORDS={zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90};
+const SCALE_WORDS={hundred:100,thousand:1_000,million:1_000_000,billion:1_000_000_000};
+function parseNumberWord(value){const normalized=String(value??'').toLowerCase().trim().replace(/[-,]/g,' ').replace(/\s+/g,' ');if(!normalized)return null;const words=normalized.split(' ');let total=0,current=0,saw=false;for(const word of words){if(Object.hasOwn(NUMBER_WORDS,word)){current+=NUMBER_WORDS[word];saw=true;continue;}if(word==='hundred'){if(!saw||!current)return null;current*=100;continue;}if(Object.hasOwn(SCALE_WORDS,word)){if(!saw||!current)return null;total+=current*SCALE_WORDS[word];current=0;saw=false;continue;}if(word==='and')continue;return null;}return total+current||null;}
+export function parseSpawnerAmount(value){const raw=String(value??'').trim().toLowerCase();const cleaned=raw.replace(/\bspawners?\b/g,'').replace(/\s+/g,'').replace(/,/g,'');return parseAmount(cleaned)??parseNumberWord(raw);}
+
 export async function getCurrentSpawnerPrices(client, guildId) {
   const saved = await getLatestUpdateData(client, guildId, 'spawnerPrices', null);
   return mergePrices(saved && typeof saved === 'object' ? saved : {});
 }
 
 export async function calculateSpawnerPrice({ trade, spawnerType, amount, client = null, guildId = null }) {
+  const prices = await getCurrentSpawnerPrices(client, guildId);
+  return calculateSpawnerPriceFromPrices({ trade, spawnerType, amount, prices });
+}
+
+// Also used to compare the exact applicable rates before and after a price update.
+export function calculateSpawnerPriceFromPrices({ trade, spawnerType, amount, prices }) {
   if (!['buy', 'sell'].includes(trade)) throw new Error('Invalid buy/sell selection.');
   if (!LABELS[spawnerType]) throw new Error('Invalid spawner type.');
   const quantity = Number(amount);
   if (!Number.isFinite(quantity) || quantity < 3 || !Number.isInteger(quantity)) {
     throw new Error('Spawner quantity must be a whole number of at least 3.');
   }
-  const prices = await getCurrentSpawnerPrices(client, guildId);
   const priceSet = prices[spawnerType];
   const tier = quantity >= 64 ? '64' : '3';
   const unitPrice = parsePrice(priceSet?.[`${trade}${tier}`]);

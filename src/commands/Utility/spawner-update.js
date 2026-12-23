@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { getUpdateState, setUpdateState, getLatestUpdateDataFast } from '../../utils/updateState.js';
 import { upsertUpdateMessage } from '../../utils/updateMessage.js';
+import { withUpdatePostLock } from '../../utils/updatePostLock.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -132,23 +133,34 @@ export async function postPrices(client, prices) {
     throw new Error(`Spawner price channel ${SPAWNER_PRICE_CHANNEL_ID} is not a sendable channel.`);
   }
 
-  const state = await getUpdateState(client, channel.guild.id);
-  const messageContent = formatPriceMessage(prices);
-  await upsertUpdateMessage({
-    client,
-    channel,
-    content: messageContent,
-    matches: isSpawnerPriceMessage,
-    previousMessageIds: [state.spawnerPriceMessageId, loadMessageId()],
-    label: 'spawner prices',
-    onSaved: async (message) => {
-      saveMessageId(message.id);
-      await setUpdateState(client, channel.guild.id, {
-        spawnerPriceMessageId: message.id,
-        spawnerPriceChannelId: channel.id,
-        spawnerPrices: prices,
-        spawnerPriceMessage: messageContent,
-      });
-    },
+  // Serialize the entire publish and ticket refresh, not just the public post.
+  return withUpdatePostLock(`spawner-prices:${channel.id}`, async () => {
+    const { hasSpawnerPriceChanges, refreshOpenSpawnerTickets } = await import('../../services/spawnerTicketPriceRefresh.js');
+    const state = await getUpdateState(client, channel.guild.id);
+    // Read BEFORE writing the local JSON fallback; otherwise the old and new
+    // rates would be identical on hosts without a saved database state.
+    const previous = mergePrices(state.spawnerPrices || {});
+    const next = mergePrices(prices);
+    hasSpawnerPriceChanges(previous, next); // Validate all new rates before saving.
+    const messageContent = formatPriceMessage(next);
+    await upsertUpdateMessage({
+      client,
+      channel,
+      content: messageContent,
+      matches: isSpawnerPriceMessage,
+      previousMessageIds: [state.spawnerPriceMessageId, loadMessageId()],
+      label: 'spawner prices',
+      onSaved: async (message) => {
+        persistPrices(next);
+        saveMessageId(message.id);
+        await setUpdateState(client, channel.guild.id, {
+          spawnerPriceMessageId: message.id,
+          spawnerPriceChannelId: channel.id,
+          spawnerPrices: next,
+          spawnerPriceMessage: messageContent,
+        });
+      },
+    });
+    return refreshOpenSpawnerTickets(channel.guild, previous, next);
   });
 }

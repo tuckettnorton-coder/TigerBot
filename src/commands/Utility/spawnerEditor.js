@@ -5,7 +5,7 @@ import {
   EmbedBuilder,
 } from 'discord.js';
 
-import { loadPrices, persistPrices, postPrices } from './spawner-update.js';
+import { loadPrices, postPrices } from './spawner-update.js';
 
 const drafts = new Map();
 
@@ -117,9 +117,7 @@ export async function saveDraft(interaction, client) {
   const draft = getDraft(interaction);
   if (!draft) throw new Error('Your spawner price editor has expired. Run /spawner-update again.');
 
-  // Save locally first so a posting/permission problem does not lose the new prices.
-  persistPrices(draft.prices);
-  await postPrices(client, draft.prices);
+  const refresh = await postPrices(client, draft.prices);
   discardDraft(interaction);
-  return draft.prices;
+  return refresh;
 }

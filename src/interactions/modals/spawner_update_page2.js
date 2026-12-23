@@ -1,5 +1,6 @@
 import { MessageFlags } from 'discord.js';
-import { persistPrices, postPrices, mergePrices } from '../../commands/Utility/spawner-update.js';
+import { postPrices, mergePrices } from '../../commands/Utility/spawner-update.js';
+import { formatSpawnerRefreshSummary } from '../../services/spawnerTicketPriceRefresh.js';
 import { clearPendingSpawnerUpdate, getPendingSpawnerUpdate, parsePrices, SPAWNER_PRICE_PAGE_2_CONFIG } from './spawner_update_modal.js';
 
 export default {
@@ -19,12 +20,11 @@ export default {
         prices[key] = parsePrices(interaction.fields.getTextInputValue(key), label);
       }
 
-      persistPrices(prices);
-      await postPrices(client, prices);
+      const refresh = await postPrices(client, prices);
       clearPendingSpawnerUpdate(interaction);
 
       await interaction.editReply({
-        content: '✅ **All 28 spawner prices have been updated and posted in <#1504948495948452001>.**',
+        content: '✅ **All 28 spawner prices have been updated and posted in <#1504948495948452001>.**' + formatSpawnerRefreshSummary(refresh),
       });
     } catch (error) {
       const response = {

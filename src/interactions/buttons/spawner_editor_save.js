@@ -1,5 +1,7 @@
 import { MessageFlags } from 'discord.js';
-import { buildEditorPayload, discardDraft, getDraft, saveDraft } from '../../commands/Utility/spawnerEditor.js';
+import { buildEditorPayload, getDraft, saveDraft } from '../../commands/Utility/spawnerEditor.js';
+
+import { formatSpawnerRefreshSummary } from '../../services/spawnerTicketPriceRefresh.js';
 
 export default {
   name: 'spawner_editor_save',
@@ -14,9 +16,9 @@ export default {
     await interaction.deferUpdate();
 
     try {
-      await saveDraft(interaction, client);
+      const refresh = await saveDraft(interaction, client);
       await interaction.editReply({
-        content: '✅ **All 12 spawner prices have been saved and posted.**',
+        content: '✅ **All 12 spawner prices have been saved and posted.**' + formatSpawnerRefreshSummary(refresh),
         embeds: [],
         components: [],
       });
@@ -24,7 +26,7 @@ export default {
       const details = error?.message || error?.rawError?.message || 'Unknown Discord API error.';
       await interaction.editReply({
         ...buildEditorPayload(draft.prices),
-        content: `⚠️ **Save failed:** ${details}\n\nThe new prices are already saved locally. You can press Save again after fixing the Discord posting issue.`,
+        content: `⚠️ **Save failed:** ${details}\n\nYou can press Save again after fixing the Discord posting issue.`,
       }).catch(() => {});
     }
   },
