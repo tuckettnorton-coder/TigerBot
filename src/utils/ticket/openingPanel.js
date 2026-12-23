@@ -64,15 +64,18 @@ function displayAnswer(id, raw) {
   return value;
 }
 
-const COMPACT_TICKET_TYPES = new Set(['building_services', 'digging_services']);
-const COMPACT_MIN_FIELDS = 9;
+const COMPACT_MIN_FIELDS_BY_TYPE = {
+  building_services: 9,
+  digging_services: 9,
+  buying_selling_spawners: 8,
+};
 const COMPACT_MIN_QUESTIONS = 5;
 
-function compactConstructionFields(answerFields, panelFields) {
+function compactTicketFields(answerFields, panelFields, minFields) {
   const questions = answerFields.filter(field => field.inline);
   // Leave short requests in the ordinary field layout. In long requests,
   // each column contains half the short answers and half the pricing details.
-  if (answerFields.length + panelFields.length < COMPACT_MIN_FIELDS ||
+  if (answerFields.length + panelFields.length < minFields ||
       questions.length < COMPACT_MIN_QUESTIONS) return null;
 
   const questionOrder = [
@@ -119,8 +122,8 @@ export function buildTicketOpeningEmbed({ ticket, typeId, code, answers = {}, pa
     const label = String(answers.schematic_name || 'schematic').replace(/[\[\]]/g, '').slice(0, 900);
     fields.push(ticketPanelField('Schematic File', `[Download ${label}](${answers.schematic_url})`, false));
   }
-  const compactFields = COMPACT_TICKET_TYPES.has(typeId)
-    ? compactConstructionFields(fields, panelFields)
+  const compactFields = Object.hasOwn(COMPACT_MIN_FIELDS_BY_TYPE, typeId)
+    ? compactTicketFields(fields, panelFields, COMPACT_MIN_FIELDS_BY_TYPE[typeId])
     : null;
   // A pair of adjacent inline fields renders as two columns in Discord.
   // Long descriptions, downloads and totals remain visible at full width.

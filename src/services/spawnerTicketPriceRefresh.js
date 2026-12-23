@@ -54,7 +54,19 @@ function readTicketAnswers(embed) {
     const definition = DEFINITION.form.find(item => item.id === id);
     if (!definition) return undefined;
     const labels = [definition.label, getTicketOpeningFieldName(definition)].map(normalize);
-    return embed.fields?.find(item => labels.includes(normalize(item.name)))?.value;
+    const direct = embed.fields?.find(item => labels.includes(normalize(item.name)))?.value;
+    if (direct) return direct;
+    // New long/compact opening panels store short answers in two inline
+    // fields. Parse only the bot's labeled lines in those recognized columns,
+    // never arbitrary descriptions or user-supplied long answer fields.
+    for (const column of embed.fields || []) {
+      if (!['Ticket Details', 'More Details'].includes(column.name)) continue;
+      for (const line of String(column.value || '').split(/\r?\n/)) {
+        const match = line.match(/^\*\*([^*]+):\*\*\s+(.+)$/);
+        if (match && labels.includes(normalize(match[1]))) return match[2].trim();
+      }
+    }
+    return undefined;
   };
   const answers = {
     buy_or_sell: field('buy_or_sell'),

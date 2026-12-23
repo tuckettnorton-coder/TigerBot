@@ -107,7 +107,7 @@ test('Custom ticket amounts and non-original spawner types recalculate correctly
 
 const BOT = '123456789012345678';
 const OWNER = '987654321098765432';
-function mockTicket(id, trade, mob, amount, { service = 'buying_selling_spawners', renamed = false, oldPin = false, longHistory = false, compact = false } = {}) {
+function mockTicket(id, trade, mob, amount, { service = 'buying_selling_spawners', renamed = false, oldPin = false, longHistory = false, compact = false, grouped = false } = {}) {
   const sent = [];
   const original = {
     id: '1', author: { id: BOT }, pinned: true,
@@ -118,9 +118,11 @@ function mockTicket(id, trade, mob, amount, { service = 'buying_selling_spawners
     ] }],
     async unpin() { throw new Error('Original ticket panel must not be unpinned'); },
   };
-  if (compact) {
+  if (compact || grouped) {
+    const calculation = calculateSpawnerPriceFromPrices({ trade, spawnerType: mob, amount: Number(amount), prices: oldPrices });
     original.embeds = [buildTicketOpeningEmbed({
       ticket: TICKET_TYPES.buying_selling_spawners, code: '1234',
+      ...(grouped ? { typeId: 'buying_selling_spawners', panelFields: spawnerOpeningPriceFields(calculation) } : {}),
       answers: { ign: 'Player', buy_or_sell: trade, spawner_type: mob, amount },
     })];
   }
@@ -275,13 +277,15 @@ test('Building, digging, and middleman closing totals preserve amounts without d
 test('Price updates still recognize newly styled ticket panels as well as legacy ones', async () => {
   const legacy = mockTicket('legacy', 'buy', 'skeleton', '3');
   const compact = mockTicket('compact', 'buy', 'skeleton', '3', { compact: true });
-  const unaffected = mockTicket('unaffected', 'sell', 'skeleton', '3', { compact: true });
-  const guild = { client: { user: { id: BOT } }, channels: { fetch: async () => new Collection([legacy, compact, unaffected].map(item => [item.channel.id, item.channel])) } };
+  const grouped = mockTicket('grouped', 'buy', 'skeleton', '3', { grouped: true });
+  const unaffected = mockTicket('unaffected', 'sell', 'skeleton', '3', { grouped: true });
+  const guild = { client: { user: { id: BOT } }, channels: { fetch: async () => new Collection([legacy, compact, grouped, unaffected].map(item => [item.channel.id, item.channel])) } };
   const updates = [];
   const stats = await refreshOpenSpawnerTickets(guild, oldPrices, revised('skeleton', { buy3: '16.5M' }), async (channel, panel) => updates.push([channel.id, panel.description]));
-  assert.deepEqual(stats, { updated: 2, unchanged: 1, failed: 0 });
-  assert.deepEqual(updates.map(([id]) => id), ['legacy', 'compact']);
+  assert.deepEqual(stats, { updated: 3, unchanged: 1, failed: 0 });
+  assert.deepEqual(updates.map(([id]) => id), ['legacy', 'compact', 'grouped']);
   assert.equal(updates[0][1], updates[1][1]);
+  assert.equal(updates[1][1], updates[2][1]);
   assert.match(updates[1][1], /49\.5M/);
 });
 
@@ -361,7 +365,26 @@ test('Compact formatting leaves long answers intact and never changes other tick
   const fallback = buildTicketOpeningEmbed({ ticket, typeId: 'building_services', code: '1234', answers, panelFields: huge });
   assert.equal(fallback.fields.some(f => f.name === 'More Details'), false);
   assert.ok(fallback.fields.some(f => f.name === 'Long field 0' && f.value.length === 1024));
-  const spawner = TICKET_TYPES.buying_selling_spawners;
-  const options = { ticket: spawner, code: '1234', answers: { ign: 'Player', buy_or_sell: 'buy', spawner_type: 'skeleton', amount: '3' }, panelFields: huge };
-  assert.deepEqual(buildTicketOpeningEmbed({ ...options, typeId: 'buying_selling_spawners' }), buildTicketOpeningEmbed(options));
+  const support = TICKET_TYPES.support;
+  const options = { ticket: support, code: '1234', answers: { support_topic: 'Help', extra: 'More details' }, panelFields: huge };
+  assert.deepEqual(buildTicketOpeningEmbed({ ...options, typeId: 'support' }), buildTicketOpeningEmbed(options));
+});
+
+test('Buy and sell spawner opening panels use exactly two compact columns, retaining all values and full-width totals', () => {
+  const ticket = TICKET_TYPES.buying_selling_spawners;
+  const prices = revised('skeleton', { buy3: '16.5M', sell3: '16.5M' });
+  for (const trade of ['buy', 'sell']) {
+    const calculation = calculateSpawnerPriceFromPrices({ trade, spawnerType: 'skeleton', amount: 3, prices });
+    const opts = { ticket, code: '5933', answers: { ign: 'Player', buy_or_sell: trade, spawner_type: 'skeleton', amount: '3' }, panelFields: spawnerOpeningPriceFields(calculation) };
+    const ordinary = buildTicketOpeningEmbed(opts);
+    const grouped = EmbedBuilder.from(buildTicketOpeningEmbed({ ...opts, typeId: 'buying_selling_spawners' })).toJSON();
+    assert.equal(grouped.fields.length, 3);
+    const columns = grouped.fields.filter(field => field.inline);
+    assert.equal(columns.length, 2);
+    for (const field of ordinary.fields.filter(field => field.inline)) {
+      assert.ok(columns.some(column => column.value.includes(`**${field.name}:** ${field.value}`)), field.name);
+    }
+    assert.deepEqual(grouped.fields.at(-1), ordinary.fields.at(-1));
+    assert.equal(grouped.fields.at(-1).value, trade === 'sell' ? '**48.51M**' : '**49.5M**');
+  }
 });
