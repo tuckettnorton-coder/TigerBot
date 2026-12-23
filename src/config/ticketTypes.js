@@ -65,7 +65,7 @@ export const TICKET_TYPES = {
       { id: 'ign', label: 'What is your Minecraft IGN?', required: true },
     ],
   },
-  digging_services: { label:'Digging services',emoji:'⛏️',description:'Click this for Digging services',categoryName:'Building/Diging',pingRoles:[BUILDER_TICKET_STAFF_ROLE_ID],accessRoles:['1505252058591138004','1536861272610709534','1536860897509900389','1517213500655796265','1513634231480483991'],welcomeMessage:'{user} Welcome a ||<@&1584402962455724052>|| will get to you shortly.',form:[{id:'area_size',label:'What size of area? (width X length X height)',required:true,placeholder:'Enter here'},{id:'has_area',label:'Do you have a area?',required:true,placeholder:'Yes/No'},{id:'region',label:'Do you want a certain region?',required:true,placeholder:'West/East/Ocean/Asia/Europe/None'},{id:'good_chords',label:'Do you want good coords?',required:true,placeholder:'Yes/No'},{id:'ign',label:'IGN',required:true,placeholder:'IGN'}] },
+  digging_services: { label:'Digging services',emoji:'⛏️',description:'Click this for Digging services',categoryName:'Building/Diging',pingRoles:[BUILDER_TICKET_STAFF_ROLE_ID],accessRoles:['1505252058591138004','1536861272610709534','1536860897509900389','1517213500655796265','1513634231480483991'],welcomeMessage:'{user} Welcome a ||<@&1584402962455724052>|| will get to you shortly.',form:[{id:'area_size',label:'What size of area? (width X length X height)',required:true,placeholder:'Enter here'},{id:'has_area',label:'Do you have a area?',required:true,placeholder:'Yes/No'},{id:'region',label:'Do you want a certain region?',required:true,placeholder:'West/East/Oceania/Asia/Europe/None'},{id:'good_chords',label:'Do you want good coords?',required:true,placeholder:'Yes/No'},{id:'ign',label:'IGN',required:true,placeholder:'IGN'}] },
   building_services: {
     label:'Building services',emoji:'🏠',description:'Click this for Building services',categoryName:'Building/Diging',pingRoles:[BUILDER_TICKET_STAFF_ROLE_ID],accessRoles:['1505252058591138004','1536861272610709534','1536860897509900389','1517213500655796265','1513634231480483991'],welcomeMessage:'{user} Welcome a ||<@&1584402962455724052>|| will get to you shortly.',
     form:[
@@ -77,7 +77,7 @@ export const TICKET_TYPES = {
       {id:'digging_requested',label:'Do you want us to dig it out?',required:true,placeholder:'Yes/No'},
       {id:'digging_area_size',label:'Digging area size',required:true,placeholder:'100 × 10 × 50 or 100 10 50'},
       {id:'good_coords',label:'Good coords',required:true,placeholder:'Yes/No'},
-      {id:'region',label:'Digging region',required:true,placeholder:'West/East/Ocean/Asia/Europe/None'},
+      {id:'region',label:'Digging region',required:true,placeholder:'West/East/Oceania/Asia/Europe/None'},
       {id:'ign',label:'IGN',required:true,placeholder:'IGN'},
     ],
   },

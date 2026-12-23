@@ -3,7 +3,7 @@ import { ActionRowBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } from
 const REGIONS = {
   west: 'West',
   east: 'East',
-  ocean: 'Ocean',
+  ocean: 'Oceania',
   asia: 'Asia',
   europe: 'Europe',
   none: 'None',

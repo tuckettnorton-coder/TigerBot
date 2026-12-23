@@ -208,12 +208,32 @@ function ticketName(user, code, ticket, answers = {}) {
   return `ticket-${cleanUser}-${code}`;
 }
 
-export async function findExistingTicket(guild, userId, categoryName) {
-  try { await guild.channels.fetch(); } catch {}
-  return guild.channels.cache.find((channel) => {
-    const ticket = getTicketFromChannel(channel);
-    return channel.type === ChannelType.GuildText && ticket?.openerId === userId && ticket?.categoryName?.toLowerCase() === categoryName.toLowerCase();
-  }) || null;
+export const MAX_OPEN_TICKETS_PER_TYPE = 3;
+const ticketCreationLocks = new Map();
+
+// Count by service, not category: building and digging share a category.
+// The original owner must be counted, not a staff member added to the ticket.
+export async function findOpenTicketsOfType(guild, userId, typeId) {
+  if (!Object.hasOwn(TICKET_TYPES, typeId)) throw new Error('Unknown ticket type.');
+  const channels = await guild.channels.fetch();
+  const open = [];
+  for (const channel of (channels || guild.channels.cache).values()) {
+    if (channel?.type !== ChannelType.GuildText) continue;
+    const topic = String(channel.topic || '');
+    const taggedType = topic.match(/\| Ticket service:\s*([a-z_]+)(?:\s|$)/)?.[1];
+    const taggedOwner = topic.match(/^Ticket owner:\s*(\d{17,20})\b/)?.[1];
+    const parsed = taggedType && taggedOwner ? null : getTicketFromChannel(channel);
+    const actualType = taggedType || parsed?.typeId;
+    if (actualType !== typeId) continue;
+    const ownerId = taggedOwner || await getTicketOwner(channel.id) || parsed?.openerId;
+    if (ownerId === userId) open.push(channel);
+  }
+  return open;
+}
+
+export function formatTicketLimitMessage(typeId, openTickets) {
+  const label = TICKET_TYPES[typeId].label;
+  return `❌ You can have up to **${MAX_OPEN_TICKETS_PER_TYPE} open tickets** of type **${label}**. Close tickets until fewer than ${MAX_OPEN_TICKETS_PER_TYPE} are open.\nOpen tickets: ${openTickets.slice(0, MAX_OPEN_TICKETS_PER_TYPE).map(channel => `<#${channel.id}>`).join(', ')}`;
 }
 
 function buildWelcomeText(guild, template, user, fallback) {
@@ -223,11 +243,28 @@ function buildWelcomeText(guild, template, user, fallback) {
   return text;
 }
 
-export async function createTicketChannel({ guild, user, typeId, answers = {}, panelFields = [] }) {
+// Recheck the limit inside a per-user/service lock so concurrent submissions
+// cannot all pass the limit check before their channels have been created.
+export async function createTicketChannel(options) {
+  const { guild, user, typeId } = options;
+  const key = `${guild.id}:${user.id}:${typeId}`;
+  const previous = ticketCreationLocks.get(key) || Promise.resolve();
+  const current = previous.catch(() => {}).then(() => createTicketChannelUnlocked(options));
+  ticketCreationLocks.set(key, current);
+  try {
+    return await current;
+  } finally {
+    if (ticketCreationLocks.get(key) === current) ticketCreationLocks.delete(key);
+  }
+}
+
+async function createTicketChannelUnlocked({ guild, user, typeId, answers = {}, panelFields = [] }) {
   const ticket = TICKET_TYPES[typeId];
   if (!ticket) throw new Error('Unknown ticket type.');
-  const existing = await findExistingTicket(guild, user.id, ticket.categoryName);
-  if (existing) return { existing };
+  const openTickets = await findOpenTicketsOfType(guild, user.id, typeId);
+  if (openTickets.length >= MAX_OPEN_TICKETS_PER_TYPE) {
+    return { existing: openTickets[0], limitMessage: formatTicketLimitMessage(typeId, openTickets) };
+  }
   const category = ticket.categoryId
     ? await guild.channels.fetch(ticket.categoryId).catch(() => null)
     : (categoryByName(guild, ticket.categoryName) || (await ensureTicketCategories(guild))[ticket.categoryName]);

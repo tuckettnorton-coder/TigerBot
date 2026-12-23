@@ -1,6 +1,6 @@
 import { ActionRowBuilder, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle, StringSelectMenuBuilder, StringSelectMenuOptionBuilder } from 'discord.js';
 import { TICKET_TYPES } from '../../config/ticketTypes.js';
-import { createTicketChannel, logTicket, findExistingTicket } from '../../services/ticketService.js';
+import { createTicketChannel, logTicket, findOpenTicketsOfType, formatTicketLimitMessage, MAX_OPEN_TICKETS_PER_TYPE } from '../../services/ticketService.js';
 import { registerTicketEphemeral, clearTicketEphemeralLater, ticketCancelRow } from '../../utils/ticketEphemeral.js';
 import { loadPaidAdPrices } from '../../utils/paidAdPricing.js';
 import { startBuildingDraft } from '../../utils/buildingDrafts.js';
@@ -45,7 +45,7 @@ export default { name:'ticket_select', async execute(interaction) {
     // Reset the public panel immediately after the selection, before opening
     // any modal or sending the next-step ephemeral menu.
     await resetMainTicketMenu(interaction);
-    const existing=await findExistingTicket(interaction.guild,interaction.user.id,ticket.categoryName); if(existing)return interaction.reply({content:`You already have an open ${ticket.label} ticket: ${existing}`,ephemeral:true});
+    const openTickets=await findOpenTicketsOfType(interaction.guild,interaction.user.id,typeId); if(openTickets.length>=MAX_OPEN_TICKETS_PER_TYPE)return interaction.reply({content:formatTicketLimitMessage(typeId,openTickets),ephemeral:true});
     if(typeId==='shulker_service'){
       const { startShulkerDraft } = await import('../../utils/shulkerDrafts.js');
       const { primaryShulkerRow } = await import('./shulker_service.js');
@@ -62,7 +62,7 @@ export default { name:'ticket_select', async execute(interaction) {
     if(typeId==='buying_selling_spawners'){await interaction.reply({content:'### 💸 Buying/Selling Spawners\nFirst, select whether you want to **Buy** or **Sell**.',components:[buildSpawnerTradeMenu(), ticketCancelRow()],ephemeral:true});registerTicketEphemeral(interaction.user.id,interaction);return;}
     if(typeId==='digging_services'){await interaction.reply({content:'### ⛏️ Digging Service\n**Do you have an area?**\nSelect an option below.',components:[buildYesNoMenu('digging_area','Do you have an area?','I have an area/location','I need the builder to choose the area'), ticketCancelRow()],ephemeral:true});registerTicketEphemeral(interaction.user.id,interaction);return;}
     if(typeId==='building_services'){const {sessionId}=startBuildingDraft(interaction.guildId,interaction.user.id);const modal=new ModalBuilder().setCustomId(`ticket_form:building_services:start:${sessionId}`).setTitle('Building Service').addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('what_built').setLabel('What do you want built?').setStyle(TextInputStyle.Paragraph).setPlaceholder('Describe the farm, stash, or custom build').setRequired(true)));return interaction.showModal(modal);}
-    if(!ticket.form?.length){await interaction.deferReply({ephemeral:true});const result=await createTicketChannel({guild:interaction.guild,user:interaction.user,typeId});if(result.existing)return interaction.editReply(`You already have an open ticket: ${result.existing}`);const displayName=interaction.member?.displayName||interaction.user.globalName||interaction.user.username;await logTicket(interaction.guild,`🎫 **Ticket opened** • ${ticket.label} • ${displayName} • ${result.channel}`);clearTicketEphemeralLater(interaction);return interaction.editReply(`✅ Ticket created: ${result.channel}`);}
+    if(!ticket.form?.length){await interaction.deferReply({ephemeral:true});const result=await createTicketChannel({guild:interaction.guild,user:interaction.user,typeId});if(result.existing)return interaction.editReply(result.limitMessage);const displayName=interaction.member?.displayName||interaction.user.globalName||interaction.user.username;await logTicket(interaction.guild,`🎫 **Ticket opened** • ${ticket.label} • ${displayName} • ${result.channel}`);clearTicketEphemeralLater(interaction);return interaction.editReply(`✅ Ticket created: ${result.channel}`);}
     const modal=new ModalBuilder().setCustomId(`ticket_form:${typeId}`).setTitle(ticket.label.slice(0,45));for(const field of ticket.form.slice(0,5)){const input=new TextInputBuilder().setCustomId(field.id).setLabel(field.label.slice(0,45)).setStyle(field.style==='paragraph'?TextInputStyle.Paragraph:TextInputStyle.Short).setRequired(field.required!==false);if(field.placeholder)input.setPlaceholder(field.placeholder.slice(0,100));modal.addComponents(new ActionRowBuilder().addComponents(input));}await interaction.showModal(modal);
   }catch(error){if(interaction.deferred||interaction.replied)await interaction.editReply(`❌ Could not open the ticket: ${error.message}`).catch(()=>{});else await interaction.reply({content:`❌ Could not open the ticket: ${error.message}`,ephemeral:true}).catch(()=>{});}
 } };

@@ -114,7 +114,7 @@ export default {
       });
       if (result.existing) {
         clearShulkerDraft(interaction.guildId, interaction.user.id);
-        return interaction.editReply(`You already have an open Regear Service ticket: ${result.existing}`);
+        return interaction.editReply(result.limitMessage);
       }
 
       for (const screenshotKind of getShulkerUploadOrder(draft)) {

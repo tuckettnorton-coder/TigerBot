@@ -32,7 +32,7 @@ export default {
 
         const typeId = 'claim_giveaway';
         const result = await createTicketChannel({ guild: interaction.guild, user: interaction.user, typeId, answers });
-        if (result.existing) return interaction.editReply(`You already have an open giveaway ticket: ${result.existing}. Close it before claiming another giveaway.`);
+        if (result.existing) return interaction.editReply(result.limitMessage);
 
         giveaway.autoClaimTickets = { ...giveaway.autoClaimTickets, [winnerId]: result.channel.id };
         await saveGiveaway(client, interaction.guildId, giveaway);

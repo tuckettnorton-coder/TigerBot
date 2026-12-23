@@ -66,7 +66,7 @@ export default {
       if (result.existing) {
         clearMiddlemanDraft(interaction.user.id);
         await clearTicketEphemeral(interaction.user.id);
-        return interaction.editReply(`You already have an open ticket: ${result.existing}`);
+        return interaction.editReply(result.limitMessage);
       }
 
       const displayName = interaction.member?.displayName || interaction.user.globalName || interaction.user.username;

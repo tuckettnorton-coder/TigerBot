@@ -19,7 +19,7 @@ export default {
             .addOptions(
               new StringSelectMenuOptionBuilder().setLabel('West').setDescription('Donut SMP West').setValue('west').setEmoji('🌎'),
               new StringSelectMenuOptionBuilder().setLabel('East').setDescription('Donut SMP East').setValue('east').setEmoji('🌎'),
-              new StringSelectMenuOptionBuilder().setLabel('Ocean').setDescription('Donut SMP Ocean').setValue('ocean').setEmoji('🌎'),
+              new StringSelectMenuOptionBuilder().setLabel('Oceania').setDescription('Donut SMP Oceania').setValue('ocean').setEmoji('🌎'),
               new StringSelectMenuOptionBuilder().setLabel('Asia').setDescription('Donut SMP Asia').setValue('asia').setEmoji('🌏'),
               new StringSelectMenuOptionBuilder().setLabel('Europe').setDescription('Donut SMP Europe').setValue('europe').setEmoji('🌍'),
               new StringSelectMenuOptionBuilder().setLabel('None').setDescription('No specific region').setValue('none').setEmoji('❌'),

@@ -4,13 +4,18 @@ const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const dbData = new Map();
-const db = { initialized:true, async get(k, fallback) { return dbData.get(k) ?? fallback; }, async set(k,v){dbData.set(k,v)}, async delete(k){dbData.delete(k)}, async list(p){return [...dbData.keys()].filter(k=>k.startsWith(p))}};
+const db = { initialized:true, async get(k, fallback) { return dbData.get(k) ?? fallback; }, async set(k,v){dbData.set(k,v);return true;}, async delete(k){dbData.delete(k)}, async list(p){return [...dbData.keys()].filter(k=>k.startsWith(p))}};
 class Embed { setTitle(v){this.title=v;return this;} setDescription(v){this.description=v;return this;} addFields(v){this.fields=v;return this;} setFooter(v){this.footer=v;return this;} }
-class Button { setCustomId(v){this.customId=v;return this;} setLabel(v){this.label=v;return this;} setStyle(v){this.style=v;return this;} }
+class Button { setCustomId(v){this.customId=v;return this;} setLabel(v){this.label=v;return this;} setStyle(v){this.style=v;return this;} setEmoji(v){this.emoji=v;return this;} }
 class Row { addComponents(...v){this.components=v;return this;} }
 class Slash { setName(){return this;} setDescription(){return this;} setDMPermission(){return this;} }
-const config={support:{categoryName:'Support',pingRoles:[],accessRoles:[]}, buying_selling_spawners:{categoryName:'Buyer/Sellar',pingRoles:[],accessRoles:[]}};
-const mocks={'discord.js':{EmbedBuilder:Embed,ButtonBuilder:Button,ActionRowBuilder:Row,ButtonStyle:{Danger:4,Secondary:2},ChannelType:{GuildText:0},PermissionFlagsBits:{Administrator:8,ViewChannel:1024},OverwriteType:{Role:0},ModalBuilder:class{},TextInputBuilder:class{},TextInputStyle:{},SlashCommandBuilder:Slash},'src/config/ticketTypes.js':{TICKET_TYPES:config},'src/services/tickets/ticketLifecycleLogger.js':{ticketLifecycleLogger:{},TICKET_LIFECYCLE_REASON_PREFIX:''},'src/services/transcriptArchive.js':{createTranscriptToken(){},TranscriptArchive:class{}},'src/utils/database.js':{db}};
+const config={
+ support:{label:'Support',categoryName:'Support',pingRoles:[],accessRoles:[]},
+ buying_selling_spawners:{label:'Buying/Selling Spawners',categoryName:'Buyer/Sellar',pingRoles:[],accessRoles:[]},
+ building_services:{label:'Building services',categoryName:'Building/Diging',pingRoles:[],accessRoles:[]},
+ digging_services:{label:'Digging services',categoryName:'Building/Diging',pingRoles:[],accessRoles:[]},
+};
+const mocks={'discord.js':{EmbedBuilder:Embed,ButtonBuilder:Button,ActionRowBuilder:Row,ButtonStyle:{Danger:4,Secondary:2,Primary:1},ChannelType:{GuildText:0,GuildCategory:4},PermissionFlagsBits:{Administrator:8,ViewChannel:1024},OverwriteType:{Role:0,Member:1},ModalBuilder:class{},TextInputBuilder:class{},TextInputStyle:{},SlashCommandBuilder:Slash},'src/config/ticketTypes.js':{TICKET_TYPES:config},'src/services/tickets/ticketLifecycleLogger.js':{ticketLifecycleLogger:{async created(){}},TICKET_LIFECYCLE_REASON_PREFIX:''},'src/services/transcriptArchive.js':{createTranscriptToken(){},TranscriptArchive:class{}},'src/utils/database.js':{db}};
 const modules=new Map();
 function getModule(id) {
  if(modules.has(id)) return modules.get(id);
@@ -20,7 +25,7 @@ function getModule(id) {
  modules.set(id,m);return m;
 }
 async function init(id){const m=getModule(id);if(m.status==='unlinked')await m.link((specifier,ref)=>getModule(specifier.startsWith('.')?path.posix.normalize(path.posix.join(path.posix.dirname(ref.identifier),specifier)):specifier));if(m.status==='linked')await m.evaluate();return m.namespace;}
-class Collection extends Map{last(){return [...this.values()].at(-1)}find(fn){return [...this.values()].find(fn)}}
+class Collection extends Map{last(){return [...this.values()].at(-1)}find(fn){return [...this.values()].find(fn)}some(fn){return [...this.values()].some(fn)}}
 const owner='123456789012345678', bot='999999999999999999';
 function ticket(){
  let seq=0; const msgs=new Collection(); const guild={members:{cache:new Map([[owner,{}]])},roles:{cache:new Collection()}};
@@ -114,6 +119,57 @@ function interaction(ch,member,message){return {channel:ch,member,message,user:{
  await assert.rejects(service.requestSpawnerPriceClose(priceChannel,revisedQuote),/send failed/);
  assert(!priceTicket.msgs.has(fresh.id));assert.equal(await store.getCloseRequest(priceChannel.id),null);
  await assert.rejects(service.requestSpawnerPriceClose(ch,quote),/not a managed spawner/);
+ // All ticket creation paths use the same per-service limit, including
+ // simultaneous modal submissions and services in a shared category.
+ const otherOwner='234567890123456789';
+ const categories = new Collection([...new Set(Object.values(config).map(t=>t.categoryName))].map((name,i)=>[`category-${i}`,{id:`category-${i}`,name,type:4}]));
+ let created=0;
+ const guild={id:'limit-guild',roles:{cache:new Collection(),everyone:{id:'everyone'}},members:{cache:new Collection()},channels:{
+   cache:categories,
+   async fetch(id){return id ? this.cache.get(id) : this.cache;},
+   async create(payload){
+     const channel={...payload,id:`channel-${++created}`,parent:this.cache.get(payload.parent),parentId:payload.parent,guild,async send(){}};
+     this.cache.set(channel.id,channel);
+     return channel;
+   }
+ }};
+ const user={id:owner,username:'user',tag:'user'};
+ const create=(typeId,u=user,answers={})=>service.createTicketChannel({guild,user:u,typeId,answers});
+ const batch=await Promise.all(Array.from({length:4},()=>create('building_services')));
+ assert.equal(batch.filter(r=>r.channel).length,3);
+ assert.equal(batch.filter(r=>r.existing).length,1);
+ assert.match(batch[3].limitMessage,/3 open tickets/);
+ assert.equal((await service.findOpenTicketsOfType(guild,owner,'building_services')).length,3);
+ const digging=await Promise.all(Array.from({length:4},()=>create('digging_services')));
+ assert.equal(digging.filter(r=>r.channel).length,3);
+ assert.equal(digging.filter(r=>r.existing).length,1);
+ assert.equal(batch[0].channel.parentId,digging[0].channel.parentId);
+ const spawners=await Promise.all(['buy','sell','buy','sell'].map(trade=>create('buying_selling_spawners',user,{buy_or_sell:trade})));
+ assert.equal(spawners.filter(r=>r.channel).length,3);
+ assert.equal(spawners.filter(r=>r.existing).length,1);
+ const support=await Promise.all(Array.from({length:4},()=>create('support')));
+ assert.equal(support.filter(r=>r.channel).length,3);
+ assert.equal(support.filter(r=>r.existing).length,1);
+ const renamed=batch[0].channel;
+ renamed.name='renamed-by-staff';renamed.permissionOverwrites={cache:new Collection([[otherOwner,{id:otherOwner,type:1,allow:{has:()=>true}}]])};
+ assert.equal((await service.findOpenTicketsOfType(guild,owner,'building_services')).length,3);
+ assert.equal((await service.findOpenTicketsOfType(guild,otherOwner,'building_services')).length,0);
+ const otherUser={...user,id:otherOwner};
+ assert((await create('building_services',otherUser)).channel);
+ guild.channels.cache.delete(batch[1].channel.id);
+ assert((await create('building_services')).channel);
+ assert((await create('building_services')).existing);
+ // Legacy pre-service-tag tickets still use their original channel name
+ // and persisted owner instead of crediting the staff member added to it.
+ const legacyTicket={...renamed,id:'legacy-ticket',name:'renamed-1234',topic:'This is the start of the #building-1234 private channel.'};
+ guild.channels.cache.set(legacyTicket.id,legacyTicket);
+ await store.bindTicketOwner(legacyTicket.id,owner);
+ assert.equal((await service.findOpenTicketsOfType(guild,owner,'building_services')).length,4);
+ assert.equal((await service.findOpenTicketsOfType(guild,otherOwner,'building_services')).length,1);
+ assert((await create('building_services')).existing);
+ guild.channels.fetch=async()=>{throw Error('fetch failed')};
+ await assert.rejects(create('building_services'),/fetch failed/);
+ console.log('PASS: three tickets per service, fourth blocked, shared category isolation, separate owners, concurrent submissions, renamed/legacy tickets and reopened slots');
  console.log('PASS: integrated spawner price replacement, 24-hour timer, deletion of old and cancelled quotes, latest bottom post, stale buttons, unrelated messages and posting failure');
  console.log('PASS: slash/button refresh, new deadline, legacy panel lookup, concurrent refreshes, expired timer protection, stale buttons, cancellation and failed posting');
 })().catch(e=>{console.error(e);process.exitCode=1;});

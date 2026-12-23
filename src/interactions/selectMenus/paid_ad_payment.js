@@ -52,7 +52,7 @@ export default {
       ];
       const result = await createTicketChannel({ guild: interaction.guild, user: interaction.user, typeId: 'advertisement', panelFields });
       if (result.existing) {
-        await interaction.editReply({ content: `❌ You already have an open advertisement ticket: ${result.existing}`, components: [] });
+        await interaction.editReply({ content: result.limitMessage, components: [] });
         return;
       }
 
