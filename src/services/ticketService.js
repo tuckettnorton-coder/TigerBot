@@ -278,7 +278,7 @@ export async function createTicketChannel({ guild, user, typeId, answers = {}, p
   // Always include the ticket creator's mention and explicitly allow that user mention.
   // This prevents Discord's allowed-mentions settings from silently suppressing the creator ping.
   if (!welcomeText.includes(`<@${user.id}>`)) welcomeText = `<@${user.id}> ${welcomeText}`;
-  const ticketEmbed = buildTicketOpeningEmbed({ ticket, code, answers, panelFields });
+  const ticketEmbed = buildTicketOpeningEmbed({ ticket, typeId, code, answers, panelFields });
   const ticketActionRow = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('ticket_close').setLabel('Close Ticket').setStyle(ButtonStyle.Danger),
     ...(typeId === 'shulker_service' ? [] : [new ButtonBuilder().setCustomId('calculate_ticket').setLabel('Calculate').setEmoji('🧮').setStyle(ButtonStyle.Primary)]),
@@ -627,3 +627,4 @@ export async function processCloseRequestTimers(client) {
     }
   }
 }
+

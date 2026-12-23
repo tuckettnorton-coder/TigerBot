@@ -64,7 +64,49 @@ function displayAnswer(id, raw) {
   return value;
 }
 
-export function buildTicketOpeningEmbed({ ticket, code, answers = {}, panelFields = [] }) {
+const COMPACT_TICKET_TYPES = new Set(['building_services', 'digging_services']);
+const COMPACT_MIN_FIELDS = 9;
+const COMPACT_MIN_QUESTIONS = 5;
+
+function compactConstructionFields(answerFields, panelFields) {
+  const questions = answerFields.filter(field => field.inline);
+  // Leave short requests in the ordinary field layout. In long requests,
+  // each column contains half the short answers and half the pricing details.
+  if (answerFields.length + panelFields.length < COMPACT_MIN_FIELDS ||
+      questions.length < COMPACT_MIN_QUESTIONS) return null;
+
+  const questionOrder = [
+    ...questions.filter(field => field.name === 'Ticket Code' || field.name === 'IGN'),
+    ...questions.filter(field => field.name !== 'Ticket Code' && field.name !== 'IGN'),
+  ];
+  const prices = panelFields.filter(field => field.inline);
+  const totals = panelFields.filter(field => !field.inline);
+  const questionMid = Math.ceil(questionOrder.length / 2);
+  const priceMid = questionOrder.length % 2 ? Math.floor(prices.length / 2) : Math.ceil(prices.length / 2);
+
+  const columnText = (answers, rates) => {
+    const lines = answers.map(field => `**${field.name}:** ${field.value}`);
+    if (rates.length) lines.push('', ...rates.map(field => `**${field.name}:** ${field.value}`));
+    return lines.join('\n');
+  };
+  const left = columnText(questionOrder.slice(0, questionMid), prices.slice(0, priceMid));
+  const right = columnText(questionOrder.slice(questionMid), prices.slice(priceMid));
+
+  // Discord caps individual embed values at 1024 characters. If an unusual
+  // ticket exceeds the limit, keep its normal layout rather than cut answers.
+  if (!left || !right || left.length > 1024 || right.length > 1024) return null;
+
+  const fullWidth = answerFields.filter(field => !field.inline);
+  return [
+    ...fullWidth.filter(field => field.name !== 'Schematic File'),
+    ticketPanelField('Ticket Details', left, true),
+    ticketPanelField('More Details', right, true),
+    ...fullWidth.filter(field => field.name === 'Schematic File'),
+    ...totals,
+  ];
+}
+
+export function buildTicketOpeningEmbed({ ticket, typeId, code, answers = {}, panelFields = [] }) {
   const fields = [ticketPanelField('Ticket Code', `\`${code}\``)];
   for (const field of ticket.form || []) {
     const raw = answers[field.id];
@@ -77,10 +119,12 @@ export function buildTicketOpeningEmbed({ ticket, code, answers = {}, panelField
     const label = String(answers.schematic_name || 'schematic').replace(/[\[\]]/g, '').slice(0, 900);
     fields.push(ticketPanelField('Schematic File', `[Download ${label}](${answers.schematic_url})`, false));
   }
-  fields.push(...panelFields);
-  // Native embed fields render bold labels without unsupported Markdown
-  // headings, while a single gold accent applies to every ticket category.
-  return { title: ticket.label, color: TICKET_PANEL_COLOR, fields };
+  const compactFields = COMPACT_TICKET_TYPES.has(typeId)
+    ? compactConstructionFields(fields, panelFields)
+    : null;
+  // A pair of adjacent inline fields renders as two columns in Discord.
+  // Long descriptions, downloads and totals remain visible at full width.
+  return { title: ticket.label, color: TICKET_PANEL_COLOR, fields: compactFields || [...fields, ...panelFields] };
 }
 
 export function spawnerOpeningPriceFields(result) {

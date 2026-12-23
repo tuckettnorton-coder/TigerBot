@@ -284,3 +284,84 @@ test('Price updates still recognize newly styled ticket panels as well as legacy
   assert.equal(updates[0][1], updates[1][1]);
   assert.match(updates[1][1], /49\.5M/);
 });
+
+test('Long building tickets split all short questions and pricing into two balanced columns', () => {
+  const ticket = TICKET_TYPES.building_services;
+  const answers = {
+    what_built: 'Gold farm with a large storage room', is_farm: 'Yes', price_value: '100M',
+    schematic: 'Yes', schematic_url: 'https://example.com/farm.litematic', schematic_name: 'farm.litematic',
+    area_dug: 'No', digging_requested: 'Yes', digging_area_size: '100 × 10 × 10',
+    good_coords: 'Yes', region: 'Ocean', ign: 'ExamplePlayer',
+  };
+  const panelFields = [
+    ...buildingOpeningPriceFields({ isFarm: true, days: 2, totalFormatted: '200M' }),
+    ...diggingOpeningPriceFields({
+      blocks: 10000, perBlockFormatted: '$850', blockCostFormatted: '$8.5M',
+      goodCoords: true, goodCoordsFeeFormatted: '$2M', customRegion: true,
+      customRegionFeeFormatted: '$3M', totalFormatted: '$13.5M',
+    }),
+    { name: 'Combined Total', value: '**213.5M**', inline: false },
+  ];
+  const normal = buildTicketOpeningEmbed({ ticket, code: '1234', answers, panelFields });
+  const compact = EmbedBuilder.from(buildTicketOpeningEmbed({ ticket, typeId: 'building_services', code: '1234', answers, panelFields })).toJSON();
+  const columns = compact.fields.filter(field => field.inline);
+  assert.equal(columns.length, 2);
+  assert.equal(compact.fields.findIndex(field => field.inline) + 1, compact.fields.findLastIndex(field => field.inline));
+  assert.ok(compact.fields.length < normal.fields.length);
+  for (const field of normal.fields) {
+    if (field.inline) assert.ok(columns.some(col => col.value.includes(`**${field.name}:** ${field.value}`)), field.name);
+    else assert.ok(compact.fields.some(item => item.name === field.name && item.value === field.value && !item.inline), field.name);
+  }
+  assert.match(columns[0].value, /Ticket Code.*1234/);
+  assert.match(columns[0].value, /IGN.*ExamplePlayer/);
+  assert.match(columns[1].value, /Region.*Ocean/);
+  assert.equal(compact.fields.at(-1).name, 'Combined Total');
+  assert.equal(compact.fields.at(-1).value, '**213.5M**');
+  assert.ok(Math.abs(columns[0].value.split('\n').length - columns[1].value.split('\n').length) <= 1);
+});
+
+test('Digging panels switch to two columns only when enough options are selected', () => {
+  const ticket = TICKET_TYPES.digging_services;
+  const basic = { ign: 'Player', area_size: '10 × 10 × 10', has_area: 'Yes', good_chords: '—', region: '—' };
+  const simplePrice = diggingOpeningPriceFields({
+    blocks: 1000, perBlockFormatted: '$850', blockCostFormatted: '$850K',
+    goodCoords: false, customRegion: false, totalFormatted: '$850K',
+  });
+  const simple = buildTicketOpeningEmbed({ ticket, typeId: 'digging_services', code: '1234', answers: basic, panelFields: simplePrice });
+  assert.ok(simple.fields.some(field => field.name === 'Area Size'));
+  assert.equal(simple.fields.some(field => field.name === 'More Details'), false);
+
+  const detailed = { ...basic, has_area: 'No', good_chords: 'Yes', region: 'Ocean' };
+  const detailedPrice = diggingOpeningPriceFields({
+    blocks: 1000, perBlockFormatted: '$850', blockCostFormatted: '$850K',
+    goodCoords: true, goodCoordsFeeFormatted: '$2M', customRegion: true,
+    customRegionFeeFormatted: '$3M', totalFormatted: '$5.85M',
+  });
+  const normal = buildTicketOpeningEmbed({ ticket, code: '1234', answers: detailed, panelFields: detailedPrice });
+  const compact = EmbedBuilder.from(buildTicketOpeningEmbed({ ticket, typeId: 'digging_services', code: '1234', answers: detailed, panelFields: detailedPrice })).toJSON();
+  const columns = compact.fields.filter(field => field.inline);
+  assert.equal(columns.length, 2);
+  for (const field of normal.fields.filter(field => field.inline)) {
+    assert.ok(columns.some(col => col.value.includes(`**${field.name}:** ${field.value}`)), field.name);
+  }
+  assert.deepEqual(compact.fields.at(-1), { name: 'Digging Total', value: '**$5.85M**', inline: false });
+  assert.ok(compact.fields.length < normal.fields.length);
+});
+
+test('Compact formatting leaves long answers intact and never changes other ticket types', () => {
+  const ticket = TICKET_TYPES.building_services;
+  const answers = { what_built: 'Detailed build notes '.repeat(30), is_farm: 'Yes', price_value: '100M',
+    schematic: 'No', area_dug: 'No', digging_requested: 'Yes', digging_area_size: '100 x 10 x 10',
+    good_coords: 'Yes', region: 'Ocean', ign: 'Player',
+  };
+  const panel = buildTicketOpeningEmbed({ ticket, typeId: 'building_services', code: '1234', answers });
+  assert.equal(panel.fields.find(f => f.name === 'Build Details').value, answers.what_built.trim());
+  assert.equal(panel.fields.find(f => f.name === 'Build Details').inline, false);
+  const huge = Array.from({ length: 3 }, (_, i) => ({ name: `Long field ${i}`, value: 'x'.repeat(1024), inline: true }));
+  const fallback = buildTicketOpeningEmbed({ ticket, typeId: 'building_services', code: '1234', answers, panelFields: huge });
+  assert.equal(fallback.fields.some(f => f.name === 'More Details'), false);
+  assert.ok(fallback.fields.some(f => f.name === 'Long field 0' && f.value.length === 1024));
+  const spawner = TICKET_TYPES.buying_selling_spawners;
+  const options = { ticket: spawner, code: '1234', answers: { ign: 'Player', buy_or_sell: 'buy', spawner_type: 'skeleton', amount: '3' }, panelFields: huge };
+  assert.deepEqual(buildTicketOpeningEmbed({ ...options, typeId: 'buying_selling_spawners' }), buildTicketOpeningEmbed(options));
+});
