@@ -16,6 +16,20 @@ const LOG_CHANNEL_NAME = '📝│logs';
 const TRANSCRIPT_CHANNEL_NAME = '📝│transcripts';
 const CLOSE_REQUEST_DURATION_MS = 24 * 60 * 60 * 1000;
 const closingCloseRequests = new Set();
+const closeRequestLocks = new Map();
+
+// Serialize refresh, confirmation, cancellation, and timeout for each ticket.
+export async function withCloseRequestLock(ticketId, action) {
+  const key = String(ticketId);
+  const previous = closeRequestLocks.get(key) || Promise.resolve();
+  const current = previous.catch(() => {}).then(action);
+  closeRequestLocks.set(key, current);
+  try {
+    return await current;
+  } finally {
+    if (closeRequestLocks.get(key) === current) closeRequestLocks.delete(key);
+  }
+}
 
 function roleByName(guild, name) {
   const value = String(name).trim();
@@ -298,36 +312,82 @@ export async function requestClose(channel, member) {
   const staffDefinition = definition || { pingRoles: [], accessRoles: [] };
   if (!isStaffForTicket(member, staffDefinition)) throw new Error('Only the ticket staff team can request a close.');
 
-  // Always target the original ticket creator. Newly added participants can
-  // also have ViewChannel permission overwrites, so they must never replace
-  // the creator as the close-request notification target.
-  // Use the persistent owner record first. This survives restarts and is
-  // independent of permission overwrites, which may contain added members.
-  let ownerId = await getTicketOwner(channel.id);
-  if (!ownerId) {
-    const topicOwnerMatch = String(channel.topic || '').match(/Ticket owner:\s*(\d{17,20})\b/);
-    if (topicOwnerMatch) ownerId = topicOwnerMatch[1];
+  return withCloseRequestLock(channel.id, async () => {
+    // Always target the original ticket creator. Newly added participants can
+    // also have ViewChannel permission overwrites, so they must never replace
+    // the creator as the close-request notification target.
+    // Use the persistent owner record first. This survives restarts and is
+    // independent of permission overwrites, which may contain added members.
+    let ownerId = await getTicketOwner(channel.id);
+    if (!ownerId) {
+      const topicOwnerMatch = String(channel.topic || '').match(/Ticket owner:\s*(\d{17,20})\b/);
+      if (topicOwnerMatch) ownerId = topicOwnerMatch[1];
+    }
+    if (!ownerId) ownerId = ticket.openerId;
+
+    const active = await getCloseRequest(channel.id);
+    const oldPanels = await findCloseRequestPanels(channel, active);
+    for (const oldPanel of oldPanels) {
+      try {
+        await oldPanel.delete();
+      } catch (error) {
+        // A moderator may have already removed the message.
+        if (Number(error?.code) !== 10008) throw error;
+      }
+    }
+
+    // Cancel the previous timer before sending its replacement. If posting
+    // fails, a deleted panel must not silently close the ticket later.
+    if (active) await clearCloseRequest(channel.id);
+
+    const ownerMention = `<@${ownerId}>`;
+    const staffName = member.displayName || member.user?.displayName || member.user?.username || member.user?.tag || 'Staff Member';
+    const closeRequestedAt = Math.floor(Date.now() / 1000);
+    const expiresAt = Date.now() + CLOSE_REQUEST_DURATION_MS;
+    const expiresAtUnix = Math.floor(expiresAt / 1000);
+    const embed = new EmbedBuilder()
+      .setTitle('Close Request')
+      .setDescription(`Staff member **${staffName}** has requested to close this ticket.\n${ownerMention}\n**Confirmation**\n> Would you like to close this ticket?`)
+      .addFields({ name: 'Time Remaining', value: `<t:${expiresAtUnix}:R>`, inline: false })
+      .setFooter({ text: `Powered by TicketCord.com • <t:${closeRequestedAt}:f>` });
+    const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('ticket_close_confirm').setLabel('Confirm').setStyle(ButtonStyle.Danger), new ButtonBuilder().setCustomId('ticket_close_cancel').setLabel('Cancel').setStyle(ButtonStyle.Secondary));
+    const message = await channel.send({ content: ownerMention, embeds: [embed], components: [row], allowedMentions: { users: [ownerId] } });
+    await saveCloseRequest(channel.id, expiresAt, message.id);
+    return message;
+  });
+}
+
+function isCloseRequestPanel(message, botId) {
+  return message.author?.id === botId &&
+    message.embeds?.some((embed) => embed.title === 'Close Request') &&
+    message.components?.some((row) => row.components?.some((button) => button.customId === 'ticket_close_confirm'));
+}
+
+async function findCloseRequestPanels(channel, active) {
+  const botId = channel.client.user.id;
+  if (active?.messageId) {
+    try {
+      const panel = await channel.messages.fetch({ message: active.messageId, force: true });
+      if (isCloseRequestPanel(panel, botId)) return [panel];
+    } catch (error) {
+      if (Number(error?.code) !== 10008) throw error;
+    }
   }
-  if (!ownerId) ownerId = ticket.openerId;
 
-  const recent = await channel.messages.fetch({ limit: 25 }).catch(() => null);
-  if (await getCloseRequest(channel.id)) return null;
-  if (recent?.some((message) => message.embeds?.some((embed) => embed.title === 'Close Request'))) return null;
-
-  const ownerMention = `<@${ownerId}>`;
-  const staffName = member.displayName || member.user?.displayName || member.user?.username || member.user?.tag || 'Staff Member';
-  const closeRequestedAt = Math.floor(Date.now() / 1000);
-  const expiresAt = Date.now() + CLOSE_REQUEST_DURATION_MS;
-  const expiresAtUnix = Math.floor(expiresAt / 1000);
-  const embed = new EmbedBuilder()
-    .setTitle('Close Request')
-    .setDescription(`Staff member **${staffName}** has requested to close this ticket.\n${ownerMention}\n**Confirmation**\n> Would you like to close this ticket?`)
-    .addFields({ name: 'Time Remaining', value: `<t:${expiresAtUnix}:R>`, inline: false })
-    .setFooter({ text: `Powered by TicketCord.com • <t:${closeRequestedAt}:f>` });
-  const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('ticket_close_confirm').setLabel('Confirm').setStyle(ButtonStyle.Danger), new ButtonBuilder().setCustomId('ticket_close_cancel').setLabel('Cancel').setStyle(ButtonStyle.Secondary));
-  const message = await channel.send({ content: ownerMention, embeds: [embed], components: [row], allowedMentions: { users: [ownerId] } });
-  await saveCloseRequest(channel.id, expiresAt);
-  return message;
+  // Older requests only stored their deadline. Find their panels even when
+  // the ticket has more than 25 recent messages or the bot has restarted.
+  const panels = [];
+  let before;
+  while (true) {
+    const batch = await channel.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
+    if (!batch.size) break;
+    for (const message of batch.values()) {
+      if (isCloseRequestPanel(message, botId)) panels.push(message);
+    }
+    if (batch.size < 100) break;
+    before = batch.last().id;
+  }
+  return panels;
 }
 
 async function fetchAllMessages(channel) {
@@ -512,29 +572,35 @@ export async function processCloseRequestTimers(client) {
     if (request.expiresAt > now || closingCloseRequests.has(request.ticketId)) continue;
     closingCloseRequests.add(request.ticketId);
     try {
-      let channel;
-      try {
-        // A ticket channel might not be present in the cache after a restart.
-        channel = await client.channels.fetch(request.ticketId);
-      } catch (error) {
-        if (Number(error?.code) === 10003) {
-          // Discord confirms that the channel was already deleted.
-          await clearCloseRequest(request.ticketId);
-          continue;
+      await withCloseRequestLock(request.ticketId, async () => {
+        // A repeat request may have refreshed the deadline after this list
+        // of expired timers was loaded.
+        const current = await getCloseRequest(request.ticketId);
+        if (!current || current.expiresAt > Date.now()) return;
+        let channel;
+        try {
+          // A ticket channel might not be present in the cache after a restart.
+          channel = await client.channels.fetch(request.ticketId);
+        } catch (error) {
+          if (Number(error?.code) === 10003) {
+            // Discord confirms that the channel was already deleted.
+            await clearCloseRequest(request.ticketId);
+            return;
+          }
+          // Keep the timer if Discord is temporarily unavailable.
+          throw error;
         }
-        // Keep the timer if Discord is temporarily unavailable.
-        throw error;
-      }
-      if (!channel || channel.type !== ChannelType.GuildText) {
-        await clearCloseRequest(request.ticketId);
-        continue;
-      }
-      if (!getTicketFromChannel(channel)) {
-        await clearCloseRequest(request.ticketId);
-        continue;
-      }
-      // closeTicket clears the timer only after the channel was deleted.
-      await closeTicket(channel, client.user, '24-hour close request expired');
+        if (!channel || channel.type !== ChannelType.GuildText) {
+          await clearCloseRequest(request.ticketId);
+          return;
+        }
+        if (!getTicketFromChannel(channel)) {
+          await clearCloseRequest(request.ticketId);
+          return;
+        }
+        // closeTicket clears the timer only after the channel was deleted.
+        await closeTicket(channel, client.user, '24-hour close request expired');
+      });
     } catch (error) {
       console.warn(`Could not auto-close ticket ${request.ticketId}: ${error.message}`);
     } finally {

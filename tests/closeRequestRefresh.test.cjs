@@ -1,0 +1,68 @@
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.resolve(__dirname, '..');
+const dbData = new Map();
+const db = { initialized:true, async get(k, fallback) { return dbData.get(k) ?? fallback; }, async set(k,v){dbData.set(k,v)}, async delete(k){dbData.delete(k)}, async list(p){return [...dbData.keys()].filter(k=>k.startsWith(p))}};
+class Embed { setTitle(v){this.title=v;return this;} setDescription(v){this.description=v;return this;} addFields(v){this.fields=v;return this;} setFooter(v){this.footer=v;return this;} }
+class Button { setCustomId(v){this.customId=v;return this;} setLabel(v){this.label=v;return this;} setStyle(v){this.style=v;return this;} }
+class Row { addComponents(...v){this.components=v;return this;} }
+class Slash { setName(){return this;} setDescription(){return this;} setDMPermission(){return this;} }
+const config={support:{categoryName:'Support',pingRoles:[],accessRoles:[]}};
+const mocks={'discord.js':{EmbedBuilder:Embed,ButtonBuilder:Button,ActionRowBuilder:Row,ButtonStyle:{Danger:4,Secondary:2},ChannelType:{GuildText:0},PermissionFlagsBits:{Administrator:8,ViewChannel:1024},OverwriteType:{Role:0},ModalBuilder:class{},TextInputBuilder:class{},TextInputStyle:{},SlashCommandBuilder:Slash},'src/config/ticketTypes.js':{TICKET_TYPES:config},'src/services/tickets/ticketLifecycleLogger.js':{ticketLifecycleLogger:{},TICKET_LIFECYCLE_REASON_PREFIX:''},'src/services/transcriptArchive.js':{createTranscriptToken(){},TranscriptArchive:class{}},'src/utils/database.js':{db}};
+const modules=new Map();
+function getModule(id) {
+ if(modules.has(id)) return modules.get(id);
+ let m;
+ if(mocks[id]) { const x=mocks[id]; m=new vm.SyntheticModule(Object.keys(x),function(){for(const [k,v] of Object.entries(x))this.setExport(k,v);},{identifier:id}); }
+ else m=new vm.SourceTextModule(fs.readFileSync(path.join(root,id),'utf8'),{identifier:id});
+ modules.set(id,m);return m;
+}
+async function init(id){const m=getModule(id);if(m.status==='unlinked')await m.link((specifier,ref)=>getModule(specifier.startsWith('.')?path.posix.normalize(path.posix.join(path.posix.dirname(ref.identifier),specifier)):specifier));if(m.status==='linked')await m.evaluate();return m.namespace;}
+class Collection extends Map{last(){return [...this.values()].at(-1)}find(fn){return [...this.values()].find(fn)}}
+const owner='123456789012345678', bot='999999999999999999';
+function ticket(){
+ let seq=0; const msgs=new Collection(); const guild={members:{cache:new Map([[owner,{}]])},roles:{cache:new Collection()}};
+ const ch={id:'ticket',client:{user:{id:bot}},name:'support-0001',parent:{name:'Support'},type:0,topic:'Ticket owner: '+owner,guild,
+ permissionOverwrites:{cache:new Collection([[owner,{type:1,id:owner,allow:{has:()=>true}}]])},messages:{async fetch(o){
+ if(o.message){const m=msgs.get(o.message);if(!m)throw Object.assign(Error('Not found'),{code:10008});return m;}
+ return new Collection([...msgs].reverse().filter(([id])=>!o.before||Number(id)<Number(o.before)).slice(0,o.limit));
+ }}, async send(payload){if(ch.failSend)throw Error('send failed');return make(payload,bot);}};
+ function make(payload,author){ const id=String(++seq); const m={id,author:{id:author},...payload,async delete(){msgs.delete(id);},async edit(data){Object.assign(m,data)}};msgs.set(id,m);return m;}
+ return {ch,msgs,make};
+}
+function interaction(ch,member,message){return {channel:ch,member,message,user:{id:member.id},async deferReply(){this.deferred=true;},async editReply(v){this.answer=v;},async reply(v){this.answer=v;},async deleteReply(){this.answer=null;}}}
+(async()=>{
+ const service=await init('src/services/ticketService.js'); const store=await init('src/services/transcriptStore.js');
+ const cmd=(await init('src/commands/Tickets/closerequest.js')).default;
+ const buttons=(await init('src/interactions/buttons/ticket_buttons.js')).default;
+ const button=buttons.find(x=>x.name==='ticket_close'), cancel=buttons.find(x=>x.name==='ticket_close_cancel'),confirm=buttons.find(x=>x.name==='ticket_close_confirm');
+ const {ch,msgs,make}=ticket();const member={id:'staff',displayName:'Staff',guild:ch.guild,permissions:{has:()=>true}};
+ const initial=await service.requestClose(ch,member);
+ assert.equal((await store.getCloseRequest(ch.id)).messageId,initial.id);
+ assert.equal(initial.content,'<@'+owner+'>');
+ const normal=make({content:'normal ticket message'},owner);
+ const run=interaction(ch,member);await cmd.execute(run);
+ assert.match(run.answer,/Close request sent/);
+ let active=await store.getCloseRequest(ch.id);assert(!msgs.has(initial.id));assert(msgs.has(normal.id));assert.equal(msgs.last().id,active.messageId);
+ const previous=active.messageId;await button.execute(interaction(ch,member));
+ active=await store.getCloseRequest(ch.id); assert(!msgs.has(previous));assert.equal(msgs.last().id,active.messageId);assert(active.expiresAt>Date.now()+86390000);
+ const stale=interaction(ch,member,{id:previous});await cancel.execute(stale);assert.match(stale.answer,/no longer active/);
+ const staleConfirm=interaction(ch,member,{id:previous});await confirm.execute(staleConfirm);assert.match(staleConfirm.answer,/no longer active/);
+ // Simulate a legacy saved timer with no panel ID and more than 100 newer messages.
+ await store.saveCloseRequest(ch.id,Date.now()-1000);
+ const legacy=active.messageId;for(let i=0;i<120;i++)make({content:'conversation'},owner);
+ const unrelated=make({embeds:[{title:'Close Request'}],components:[{components:[{customId:'ticket_close_confirm'}]}]},owner);
+ const refresh=service.requestClose(ch,member);let fetched=false;const timer=service.processCloseRequestTimers({channels:{async fetch(){fetched=true;throw Error('stale timer should not close')}}});
+ await Promise.all([refresh,timer]);assert(!fetched);assert(!msgs.has(legacy));assert(msgs.has(unrelated.id));
+ // Simultaneous command/button clicks must still leave only one active panel.
+ await Promise.all([cmd.execute(interaction(ch,member)),button.execute(interaction(ch,member)),button.execute(interaction(ch,member))]);
+ const panels=[...msgs.values()].filter(m=>m.author.id===bot&&m.embeds?.[0]?.title==='Close Request');
+ assert.equal(panels.length,1);assert.equal(msgs.last().id,panels[0].id);
+ active=await store.getCloseRequest(ch.id); assert.equal(active.messageId,panels[0].id);
+ const cancelCurrent=interaction(ch,member,panels[0]);await cancel.execute(cancelCurrent);assert.equal(await store.getCloseRequest(ch.id),null);assert.equal(panels[0].content,'Close request cancelled.');
+ const next=await service.requestClose(ch,member);ch.failSend=true;
+ await assert.rejects(service.requestClose(ch,member),/send failed/);assert.equal(await store.getCloseRequest(ch.id),null);assert(!msgs.has(next.id));
+ console.log('PASS: slash/button refresh, new deadline, legacy panel lookup, concurrent refreshes, expired timer protection, stale buttons, cancellation and failed posting');
+})().catch(e=>{console.error(e);process.exitCode=1;});

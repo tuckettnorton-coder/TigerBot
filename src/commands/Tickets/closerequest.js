@@ -10,8 +10,8 @@ export default {
   async execute(interaction) {
     try {
       await interaction.deferReply({ ephemeral: true });
-      const message = await requestClose(interaction.channel, interaction.member);
-      await interaction.editReply(message ? '✅ Close request sent. The ticket opener can confirm it.' : 'A close request is already pending in this ticket.');
+      await requestClose(interaction.channel, interaction.member);
+      await interaction.editReply('✅ Close request sent. The ticket opener can confirm it.');
     } catch (error) {
       if (interaction.deferred || interaction.replied) {
         await interaction.editReply(`❌ ${error.message || 'Unable to request ticket closure.'}`).catch(() => {});

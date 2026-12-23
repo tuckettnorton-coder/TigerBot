@@ -1,5 +1,5 @@
 import { TICKET_TYPES } from '../../config/ticketTypes.js';
-import { closeTicket, getTicketFromChannel, isStaffForTicket, requestClose } from '../../services/ticketService.js';
+import { closeTicket, getTicketFromChannel, isStaffForTicket, requestClose, withCloseRequestLock } from '../../services/ticketService.js';
 import { getCloseRequest, clearCloseRequest } from '../../services/transcriptStore.js';
 import { ActionRowBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
 
@@ -21,13 +21,8 @@ export default [
         const staff = isStaffForTicket(interaction.member, TICKET_TYPES[ticket.typeId]);
         if (!staff) return safeError(interaction, 'Only ticket staff can request the ticket to be closed.');
         await interaction.deferReply({ ephemeral: true });
-        const activeCloseRequest = await getCloseRequest(interaction.channel.id);
-        if (activeCloseRequest) {
-          await closeTicket(interaction.channel, interaction.user);
-          return interaction.editReply('✅ Ticket closed.');
-        }
-        const message = await requestClose(interaction.channel, interaction.member);
-        await interaction.editReply(message ? '✅ Close request sent and the ticket owner has been pinged.' : 'A close request is already pending in this ticket.');
+        await requestClose(interaction.channel, interaction.member);
+        await interaction.editReply('✅ Close request sent and the ticket owner has been pinged.');
       } catch (error) {
         await safeError(interaction, error.message);
       }
@@ -39,10 +34,15 @@ export default [
       try {
         const ticket = getTicketFromChannel(interaction.channel);
         if (!ticket) return safeError(interaction, 'This ticket is no longer active.');
-        const definition = TICKET_TYPES[ticket.typeId];
-        const staff = isStaffForTicket(interaction.member, definition);
-        await interaction.reply({ content: '📜 Saving transcript and closing ticket...', ephemeral: true });
-        await closeTicket(interaction.channel, interaction.user);
+        await interaction.deferReply({ ephemeral: true });
+        await withCloseRequestLock(interaction.channel.id, async () => {
+          const active = await getCloseRequest(interaction.channel.id);
+          if (!active || (active.messageId && active.messageId !== interaction.message.id)) {
+            return interaction.editReply('This close request is no longer active.');
+          }
+          await interaction.editReply('📜 Saving transcript and closing ticket...');
+          await closeTicket(interaction.channel, interaction.user);
+        });
       } catch (error) {
         await safeError(interaction, error.message);
       }
@@ -54,9 +54,16 @@ export default [
       try {
         const ticket = getTicketFromChannel(interaction.channel);
         if (!ticket) return safeError(interaction, 'This ticket is no longer active.');
-        const staff = isStaffForTicket(interaction.member, TICKET_TYPES[ticket.typeId]);
-        await clearCloseRequest(interaction.channel.id);
-        await interaction.update({ content: 'Close request cancelled.', embeds: [], components: [] });
+        await interaction.deferReply({ ephemeral: true });
+        await withCloseRequestLock(interaction.channel.id, async () => {
+          const active = await getCloseRequest(interaction.channel.id);
+          if (!active || (active.messageId && active.messageId !== interaction.message.id)) {
+            return interaction.editReply('This close request is no longer active.');
+          }
+          await clearCloseRequest(interaction.channel.id);
+          await interaction.message.edit({ content: 'Close request cancelled.', embeds: [], components: [] });
+          await interaction.deleteReply();
+        });
       } catch (error) {
         await safeError(interaction, error.message);
       }

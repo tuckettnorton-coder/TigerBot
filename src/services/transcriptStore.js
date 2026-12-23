@@ -8,9 +8,9 @@ const MESSAGE_PREFIX = 'transcript_messages:';
 const TICKET_OWNER_PREFIX = 'ticket_owners:';
 const CLOSE_REQUEST_PREFIX = 'close_requests:';
 
-export async function saveCloseRequest(ticketId, expiresAt) {
+export async function saveCloseRequest(ticketId, expiresAt, messageId) {
   if (!ticketId || !Number.isFinite(Number(expiresAt))) return;
-  const value = { ticketId: String(ticketId), expiresAt: Number(expiresAt) };
+  const value = { ticketId: String(ticketId), expiresAt: Number(expiresAt), ...(messageId ? { messageId: String(messageId) } : {}) };
   // Keep an in-process copy as a fallback when persistent storage is unavailable.
   closeRequests.set(value.ticketId, value);
   try {
@@ -31,7 +31,7 @@ export async function getCloseRequest(ticketId) {
     if (typeof db.get === 'function') {
       const saved = await db.get(`${CLOSE_REQUEST_PREFIX}${ticketId}`, null);
       if (saved?.expiresAt) {
-        const value = { ticketId: String(ticketId), expiresAt: Number(saved.expiresAt) };
+        const value = { ticketId: String(ticketId), expiresAt: Number(saved.expiresAt), ...(saved.messageId ? { messageId: String(saved.messageId) } : {}) };
         closeRequests.set(value.ticketId, value);
         return value;
       }
@@ -64,7 +64,7 @@ export async function listCloseRequests() {
       for (const key of keys) {
         const saved = await db.get(key, null);
         if (saved?.ticketId && saved?.expiresAt) {
-          const value = { ticketId: String(saved.ticketId), expiresAt: Number(saved.expiresAt) };
+          const value = { ticketId: String(saved.ticketId), expiresAt: Number(saved.expiresAt), ...(saved.messageId ? { messageId: String(saved.messageId) } : {}) };
           requests.set(value.ticketId, value);
           closeRequests.set(value.ticketId, value);
         }
