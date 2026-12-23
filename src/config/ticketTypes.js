@@ -92,7 +92,7 @@ export const TICKET_TYPES = {
     label:'Advertisement',emoji:'💰',description:'Click this for Paid Advertisement services',categoryName:'Advertisement',pingRoles: ['1513634231480483991'], accessRoles: ['1505252058591138004', '1536860897509900389', 'Mod'],welcomeMessage: '{user} Welcome a ||<@&1513634231480483991>|| will get to you shortly.',
     form:[],
   },
-  sponsor_giveaway: { label:'Sponsor a giveaway',emoji:'😽',description:'Click this for to Sponsor a giveaway',categoryName:'Sponsor a giveaway',pingRoles: ['1513634231480483991'], accessRoles: ['1505252058591138004'],welcomeMessage: '{user} Welcome a ||<@&1513634231480483991>|| will get to you shortly.',form:[{id:'sponsor_amount',label:'How much are you looking to sponsor?',required:true,placeholder:'Enter your Here'}] },
+  sponsor_giveaway: { label:'Sponsor a giveaway',emoji:'😽',description:'Sponsor a giveaway (minimum 25M)',categoryName:'Sponsor a giveaway',pingRoles: ['1513634231480483991'], accessRoles: ['1505252058591138004'],welcomeMessage: '{user} Welcome a ||<@&1513634231480483991>|| will get to you shortly.',form:[{id:'sponsor_amount',label:'Sponsor amount (minimum 25M)',required:true,placeholder:'e.g. 25M, 50M, 1B'}] },
 };
 export const TICKET_BY_ID = TICKET_TYPES;
 

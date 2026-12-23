@@ -13,6 +13,7 @@ import { buildTicketOpeningEmbed } from '../utils/ticket/openingPanel.js';
 import { ticketLifecycleLogger, TICKET_LIFECYCLE_REASON_PREFIX } from './tickets/ticketLifecycleLogger.js';
 import { storeTranscript, bindTranscriptMessage, bindTicketOwner, getTicketOwner, saveCloseRequest, getCloseRequest, clearCloseRequest, listCloseRequests } from './transcriptStore.js';
 import { createTranscriptToken } from './transcriptArchive.js';
+import { parseSponsorAmount, SponsorInputError } from './sponsorService.js';
 
 const LOG_CHANNEL_NAME = '📝│logs';
 const TRANSCRIPT_CHANNEL_NAME = '📝│transcripts';
@@ -261,6 +262,18 @@ export async function createTicketChannel(options) {
 async function createTicketChannelUnlocked({ guild, user, typeId, answers = {}, panelFields = [] }) {
   const ticket = TICKET_TYPES[typeId];
   if (!ticket) throw new Error('Unknown ticket type.');
+  if (typeId === 'sponsor_giveaway') {
+    const minimum = 25_000_000n;
+    const message = 'Sponsor giveaways require a valid amount of at least **25M (25,000,000)**. Please enter 25M or more.';
+    let amount;
+    try {
+      amount = parseSponsorAmount(String(answers.sponsor_amount ?? '').trim().replace(/^\$\s*/, ''));
+    } catch (error) {
+      if (!(error instanceof SponsorInputError)) throw error;
+      throw new Error(message);
+    }
+    if (amount < minimum) throw new Error(message);
+  }
   const openTickets = await findOpenTicketsOfType(guild, user.id, typeId);
   if (openTickets.length >= MAX_OPEN_TICKETS_PER_TYPE) {
     return { existing: openTickets[0], limitMessage: formatTicketLimitMessage(typeId, openTickets) };
