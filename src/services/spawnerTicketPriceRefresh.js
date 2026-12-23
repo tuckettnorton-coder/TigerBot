@@ -128,8 +128,7 @@ export async function refreshOpenSpawnerTickets(guild, previous, next, requestCl
       }
       // The new quote is itself the close request: one ping, one panel, and
       // the normal persistent 24-hour timer with Confirm/Cancel controls.
-      const update = await requestClose(channel, buildUpdatedSpawnerPriceEmbed(result));
-      await update.pin('TigerBot: latest spawner ticket price');
+      await requestClose(channel, buildUpdatedSpawnerPriceEmbed(result));
       stats.updated += 1;
     } catch (error) {
       stats.failed += 1;
@@ -140,6 +139,6 @@ export async function refreshOpenSpawnerTickets(guild, previous, next, requestCl
 }
 
 export function formatSpawnerRefreshSummary(stats) {
-  return `\n📌 Open tickets updated and pinned: **${stats.updated}**.` +
+  return `\n✅ Open tickets updated: **${stats.updated}**.` +
     (stats.failed ? `\n⚠️ ${stats.failed} ticket refresh error(s). Check the bot console for details.` : '');
 }

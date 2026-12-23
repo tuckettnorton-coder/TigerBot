@@ -145,7 +145,7 @@ function mockTicket(id, trade, mob, amount, { service = 'buying_selling_spawners
   return { channel, sent, unpinned: () => unpinned };
 }
 
-test('Refresh sends one pinned owner-only notice to affected open tickets and skips all others', async () => {
+test('Refresh sends one unpinned owner-only notice to affected open tickets and skips all others', async () => {
   const affected = mockTicket('a', 'sell', 'skeleton', '64', { renamed: true, oldPin: true, longHistory: true });
   const sameTier = mockTicket('b', 'sell', 'skeleton', '32');
   const oppositeSide = mockTicket('c', 'buy', 'skeleton', '64');
@@ -169,7 +169,7 @@ test('Refresh sends one pinned owner-only notice to affected open tickets and sk
   assert.deepEqual(requests, ['a']);
   assert.deepEqual(stats, { updated: 1, unchanged: 3, failed: 0 });
   assert.equal(affected.sent.length, 1);
-  assert.equal(affected.sent[0].pinned, true);
+  assert.equal(affected.sent[0].pinned, false);
   // Replacement is handled atomically by the close-request service, not by
   // attempting to unpin an already-deleted message after posting.
   assert.equal(affected.unpinned(), 0);
