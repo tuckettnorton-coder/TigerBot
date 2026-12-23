@@ -1,4 +1,5 @@
 import { TICKET_TYPES } from '../../config/ticketTypes.js';
+import { isSpawnerPriceUpdatePanel } from '../../config/spawnerPricePanel.js';
 import { closeTicket, getTicketFromChannel, isStaffForTicket, requestClose, withCloseRequestLock } from '../../services/ticketService.js';
 import { getCloseRequest, clearCloseRequest } from '../../services/transcriptStore.js';
 import { ActionRowBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
@@ -61,7 +62,12 @@ export default [
             return interaction.editReply('This close request is no longer active.');
           }
           await clearCloseRequest(interaction.channel.id);
-          await interaction.message.edit({ content: 'Close request cancelled.', embeds: [], components: [] });
+          if (isSpawnerPriceUpdatePanel(interaction.message)) {
+            // Keep the pinned quote when the customer accepts the new price.
+            await interaction.message.edit({ components: [], allowedMentions: { parse: [] } });
+          } else {
+            await interaction.message.edit({ content: 'Close request cancelled.', embeds: [], components: [] });
+          }
           await interaction.deleteReply();
         });
       } catch (error) {

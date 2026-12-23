@@ -2,6 +2,7 @@ import { ChannelType, Collection } from 'discord.js';
 import { loadPrices } from '../src/commands/Utility/spawner-update.js';
 import {
   getUpdatedTicketCalculation,
+  buildUpdatedSpawnerPriceEmbed,
   hasSpawnerPriceChanges,
   refreshOpenSpawnerTickets,
 } from '../src/services/spawnerTicketPriceRefresh.js';
@@ -154,7 +155,18 @@ test('Refresh sends one pinned owner-only notice to affected open tickets and sk
   const guild = { client: { user: { id: BOT } }, channels: { async fetch() {
     return new Collection(all.map(item => [item.channel.id, item.channel]));
   } } };
-  const stats = await refreshOpenSpawnerTickets(guild, oldPrices, revised('skeleton', { sell64: '10M' }));
+  const requests = [];
+  const requestClose = async (channel, embed) => {
+    requests.push(channel.id);
+    return channel.send({
+      content: `<@${OWNER}>`,
+      embeds: [embed],
+      allowedMentions: { parse: [], users: [OWNER] },
+      components: [{ components: [{ customId: 'ticket_close_confirm' }, { customId: 'ticket_close_cancel' }] }],
+    });
+  };
+  const stats = await refreshOpenSpawnerTickets(guild, oldPrices, revised('skeleton', { sell64: '10M' }), requestClose);
+  assert.deepEqual(requests, ['a']);
   assert.deepEqual(stats, { updated: 1, unchanged: 3, failed: 0 });
   assert.equal(affected.sent.length, 1);
   assert.equal(affected.sent[0].pinned, true);
@@ -163,7 +175,9 @@ test('Refresh sends one pinned owner-only notice to affected open tickets and sk
   assert.equal(payload.content, `<@${OWNER}>`);
   assert.deepEqual(payload.allowedMentions, { parse: [], users: [OWNER] });
   assert.match(payload.embeds[0].description, /627\.2M/);
-  assert.match(payload.embeds[0].description, /\/closerequest/);
+  assert.match(payload.embeds[0].description, /If you do not wish to sell for these prices, please close the ticket\.$/);
+  assert.doesNotMatch(payload.embeds[0].description, /Automatic|calculated automatically|tax has been deducted|\/closerequest/);
+  assert.deepEqual(payload.components[0].components.map(button => button.customId), ['ticket_close_confirm', 'ticket_close_cancel']);
   for (const item of all.slice(1)) assert.equal(item.sent.length, 0);
 });
 
@@ -172,4 +186,18 @@ test('Submitting identical prices does not even scan the ticket channels', async
   assert.deepEqual(await refreshOpenSpawnerTickets(guild, oldPrices, structuredClone(oldPrices)), {
     updated: 0, unchanged: 0, failed: 0,
   });
+});
+
+test('Updated buy/sell embeds have a compact breakdown and only the closing sentence below the total', () => {
+  const buy = getUpdatedTicketCalculation(answers('buy', 'skeleton', '100'), oldPrices, revised('skeleton', { buy64: '10M' }));
+  const buyPanel = buildUpdatedSpawnerPriceEmbed(buy);
+  assert.equal(buyPanel.title, 'Spawner Prices Updated');
+  assert.match(buyPanel.description, /Total: 1B\n\nIf you do not wish to buy for these prices, please close the ticket\.$/);
+  assert.doesNotMatch(buyPanel.description, /tax|automatically|closerequest/i);
+  const sale = getUpdatedTicketCalculation(answers('sell', 'skeleton', '100'), oldPrices, revised('skeleton', { sell64: '8M' }));
+  const sellPanel = buildUpdatedSpawnerPriceEmbed(sale);
+  assert.match(sellPanel.description, /Subtotal:\*\* 800M/);
+  assert.match(sellPanel.description, /2% Tax:\*\* -16M/);
+  assert.match(sellPanel.description, /Total: 784M\n\nIf you do not wish to sell for these prices, please close the ticket\.$/);
+  assert.equal(sellPanel.footer, undefined);
 });

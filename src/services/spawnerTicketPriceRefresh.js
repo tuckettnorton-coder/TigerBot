@@ -1,16 +1,14 @@
 import { ChannelType } from 'discord.js';
 import { TICKET_TYPES } from '../config/ticketTypes.js';
+import { SPAWNER_PRICE_UPDATE_TITLE, isSpawnerPriceUpdatePanel } from '../config/spawnerPricePanel.js';
 import { parseAmount } from '../utils/calculator.js';
 import {
   parseSpawnerAmount,
   calculateSpawnerPriceFromPrices,
-  buildSpawnerCalculationMessage,
 } from '../utils/spawnerPricing.js';
 
 const TYPE = 'buying_selling_spawners';
 const DEFINITION = TICKET_TYPES[TYPE];
-const UPDATE_TITLE = 'Spawner Prices Updated';
-const UPDATE_FOOTER = 'Tiger Market • Spawner Price Update';
 
 function normalize(value) {
   return String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -63,8 +61,29 @@ function readTicketAnswers(embed) {
   return Object.values(answers).every(Boolean) ? answers : null;
 }
 
-function isUpdatePanel(message) {
-  return message.embeds?.some(embed => embed.title === UPDATE_TITLE && embed.footer?.text === UPDATE_FOOTER);
+export function buildUpdatedSpawnerPriceEmbed(result) {
+  const sell = result.trade === 'sell';
+  return {
+    title: SPAWNER_PRICE_UPDATE_TITLE,
+    color: 0xf0a020,
+    description: [
+      `**Spawner:** ${result.spawnerLabel}`,
+      `**Amount:** ${result.quantity.toLocaleString()}`,
+      `**Price per spawner:** ${result.unitPriceFormatted}`,
+      ...(sell ? [
+        `**Subtotal:** ${result.totalFormatted}`,
+        `**2% Tax:** -${result.taxDeductionFormatted}`,
+      ] : []),
+      `### 💰 Total: ${sell ? result.totalAfterTaxFormatted : result.totalFormatted}`,
+      '',
+      `If you do not wish to ${sell ? 'sell' : 'buy'} for these prices, please close the ticket.`,
+    ].join('\n'),
+  };
+}
+
+async function requestPriceClose(channel, embed) {
+  const { requestSpawnerPriceClose } = await import('./ticketService.js');
+  return requestSpawnerPriceClose(channel, embed);
 }
 
 async function findOriginalTicketPanel(channel, botId) {
@@ -76,7 +95,7 @@ async function findOriginalTicketPanel(channel, botId) {
     const batch = await channel.messages.fetch({ limit: 100, ...(before ? { before } : {}), cache: false });
     for (const message of batch.values()) {
       if (message.author?.id !== botId) continue;
-      if (message.pinned && isUpdatePanel(message)) previousPinnedUpdates.push(message);
+      if (message.pinned && isSpawnerPriceUpdatePanel(message)) previousPinnedUpdates.push(message);
       for (const embed of message.embeds || []) {
         const answers = readTicketAnswers(embed);
         if (answers) return { answers, previousPinnedUpdates };
@@ -87,7 +106,7 @@ async function findOriginalTicketPanel(channel, botId) {
   }
 }
 
-export async function refreshOpenSpawnerTickets(guild, previous, next) {
+export async function refreshOpenSpawnerTickets(guild, previous, next, requestClose = requestPriceClose) {
   const stats = { updated: 0, unchanged: 0, failed: 0 };
   if (!hasSpawnerPriceChanges(previous, next)) return stats;
   let channels;
@@ -109,29 +128,9 @@ export async function refreshOpenSpawnerTickets(guild, previous, next) {
         stats.unchanged += 1;
         continue;
       }
-      // The topic records the original creator even when additional members
-      // or staff have been added to the private channel.
-      let ownerId = String(channel.topic || '').match(/Ticket owner:\s*(\d{17,20})\b/)?.[1];
-      if (!ownerId) {
-        const { getTicketOwner } = await import('./transcriptStore.js');
-        ownerId = await getTicketOwner(channel.id);
-      }
-      if (!ownerId) throw new Error('Original ticket owner not found');
-      const update = await channel.send({
-        content: `<@${ownerId}>`,
-        embeds: [{
-          title: UPDATE_TITLE,
-          color: 0xf0a020,
-          description: [
-            'Spawner prices have just been updated. Your new price is shown below and replaces the previous quote.',
-            buildSpawnerCalculationMessage(result),
-            'If you do not wish to buy or sell at these prices, please ask staff to send a close request using `/closerequest`.',
-          ].join('\n\n'),
-          footer: { text: UPDATE_FOOTER },
-          timestamp: new Date().toISOString(),
-        }],
-        allowedMentions: { parse: [], users: [ownerId] },
-      });
+      // The new quote is itself the close request: one ping, one panel, and
+      // the normal persistent 24-hour timer with Confirm/Cancel controls.
+      const update = await requestClose(channel, buildUpdatedSpawnerPriceEmbed(result));
       await update.pin('TigerBot: latest spawner ticket price');
       // Keep the old notices in the transcript, but only pin the latest quote.
       // Never unpin the original ticket/control panel or unrelated messages.
