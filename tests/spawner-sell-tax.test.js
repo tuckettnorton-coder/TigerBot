@@ -1,4 +1,6 @@
-import { ChannelType, Collection } from 'discord.js';
+import { ChannelType, Collection, EmbedBuilder } from 'discord.js';
+import { TICKET_TYPES } from '../src/config/ticketTypes.js';
+import { buildTicketOpeningEmbed, TICKET_PANEL_COLOR, getTicketOpeningFieldName, spawnerOpeningPriceFields, buildingOpeningPriceFields, diggingOpeningPriceFields, middlemanOpeningPriceFields } from '../src/utils/ticket/openingPanel.js';
 import { loadPrices } from '../src/commands/Utility/spawner-update.js';
 import {
   getUpdatedTicketCalculation,
@@ -8,7 +10,7 @@ import {
 } from '../src/services/spawnerTicketPriceRefresh.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateSpawnerPrice, buildSpawnerCalculationMessage, buildSpawnerMultiCalculationMessage } from '../src/utils/spawnerPricing.js';
+import { calculateSpawnerPrice, calculateSpawnerPriceFromPrices, buildSpawnerCalculationMessage, buildSpawnerMultiCalculationMessage } from '../src/utils/spawnerPricing.js';
 
 test('Sell tickets deduct 2% and display both original and after-tax totals', async () => {
   const result = await calculateSpawnerPrice({ trade: 'sell', spawnerType: 'skeleton', amount: 10 });
@@ -105,7 +107,7 @@ test('Custom ticket amounts and non-original spawner types recalculate correctly
 
 const BOT = '123456789012345678';
 const OWNER = '987654321098765432';
-function mockTicket(id, trade, mob, amount, { service = 'buying_selling_spawners', renamed = false, oldPin = false, longHistory = false } = {}) {
+function mockTicket(id, trade, mob, amount, { service = 'buying_selling_spawners', renamed = false, oldPin = false, longHistory = false, compact = false } = {}) {
   const sent = [];
   const original = {
     id: '1', author: { id: BOT }, pinned: true,
@@ -116,6 +118,12 @@ function mockTicket(id, trade, mob, amount, { service = 'buying_selling_spawners
     ] }],
     async unpin() { throw new Error('Original ticket panel must not be unpinned'); },
   };
+  if (compact) {
+    original.embeds = [buildTicketOpeningEmbed({
+      ticket: TICKET_TYPES.buying_selling_spawners, code: '1234',
+      answers: { ign: 'Player', buy_or_sell: trade, spawner_type: mob, amount },
+    })];
+  }
   let unpinned = 0;
   const prior = { id: '2', author: { id: BOT }, pinned: true,
     embeds: [{ title: 'Spawner Prices Updated', footer: { text: 'Tiger Market • Spawner Price Update' } }],
@@ -202,4 +210,77 @@ test('Updated buy/sell embeds have a compact breakdown and only the closing sent
   assert.match(sellPanel.description, /2% Tax:\*\* -16M/);
   assert.match(sellPanel.description, /Total: 784M\n\nIf you do not wish to sell for these prices, please close the ticket\.$/);
   assert.equal(sellPanel.footer, undefined);
+});
+
+
+test('Every Tiger Market ticket category uses a gold opening panel and preserves its submitted details', () => {
+  for (const [id, ticket] of Object.entries(TICKET_TYPES)) {
+    const answers = Object.fromEntries((ticket.form || []).map(field => [field.id, `Sample ${field.id}`]));
+    const embed = buildTicketOpeningEmbed({ ticket, code: '5933', answers });
+    const payload = EmbedBuilder.from(embed).toJSON();
+    assert.equal(payload.color, TICKET_PANEL_COLOR, id);
+    assert.equal(payload.title, ticket.label, id);
+    assert.equal(payload.footer, undefined, id);
+    assert.equal(payload.fields[0].value, '`5933`', id);
+    assert.equal(payload.fields.length, (ticket.form || []).length + 1, id);
+    for (const field of ticket.form || []) {
+      assert.ok(payload.fields.some(f => f.name === getTicketOpeningFieldName(field) && f.value === answers[field.id]), `${id}: ${field.id}`);
+    }
+  }
+});
+
+test('The opening spawner panel matches the compact example and keeps the tax breakdown', () => {
+  const ticket = TICKET_TYPES.buying_selling_spawners;
+  const answers = { ign: 'ExamplePlayer', buy_or_sell: 'buy', spawner_type: 'skeleton', amount: '3' };
+  const prices = revised('skeleton', { buy3: '16.5M', sell3: '16.5M' });
+  const quote = calculateSpawnerPriceFromPrices({ trade: 'buy', spawnerType: 'skeleton', amount: 3, prices });
+  const embed = buildTicketOpeningEmbed({ ticket, code: '5933', answers, panelFields: spawnerOpeningPriceFields(quote) });
+  const fields = Object.fromEntries(embed.fields.map(f => [f.name, f.value]));
+  assert.deepEqual(fields, {
+    'Ticket Code': '`5933`', IGN: 'ExamplePlayer', Trade: 'Buy', Quantity: '3',
+    Spawner: 'Skeleton', 'Price per Spawner': '16.5M', 'Price Tier': '3+ rate', Total: '**49.5M**',
+  });
+  assert.equal(embed.fields.at(-1).inline, false);
+  assert.ok(embed.fields.slice(0, -1).every(f => f.inline));
+  assert.doesNotMatch(JSON.stringify(embed), /###|automatic|calculated from/i);
+  const sale = calculateSpawnerPriceFromPrices({ trade: 'sell', spawnerType: 'skeleton', amount: 3, prices });
+  const sellFields = Object.fromEntries(spawnerOpeningPriceFields(sale).map(f => [f.name, f.value]));
+  assert.equal(sellFields.Subtotal, '49.5M');
+  assert.equal(sellFields['2% Tax'], '-990K');
+  assert.equal(sellFields['Total (After Tax)'], '**48.51M**');
+});
+
+test('Long ticket descriptions stay full-width; optional blanks and irrelevant answers are omitted', () => {
+  const panel = buildTicketOpeningEmbed({
+    ticket: TICKET_TYPES.building_services, code: '1234',
+    answers: { what_built: 'Custom base', is_farm: 'No', price_value: '—', ign: 'Player', schematic_url: 'https://example.com/build.litematic', schematic_name: 'build.litematic' },
+  });
+  assert.equal(panel.fields.find(f => f.name === 'Build Details').inline, false);
+  assert.equal(panel.fields.some(f => f.name === 'Daily Farm Earnings'), false);
+  assert.equal(panel.fields.find(f => f.name === 'Schematic File').value, '[Download build.litematic](https://example.com/build.litematic)');
+  assert.equal(buildTicketOpeningEmbed({ ticket: TICKET_TYPES.support, code: '1234', answers: { support_topic: 'Help', extra: '' } }).fields.length, 2);
+});
+
+test('Building, digging, and middleman closing totals preserve amounts without duplicate calculation headings', () => {
+  const farm = buildingOpeningPriceFields({ isFarm: true, days: 2, totalFormatted: '200M' });
+  assert.deepEqual(farm.map(f => f.value), ['2 × daily earnings', '**200M**']);
+  const dig = diggingOpeningPriceFields({ blocks: 1000, perBlockFormatted: '$850', blockCostFormatted: '$850K', goodCoords: true, goodCoordsFeeFormatted: '$2M', customRegion: false, totalFormatted: '$2.85M' });
+  assert.ok(dig.some(f => f.name === 'Good Coords Fee' && f.value === '$2M'));
+  assert.equal(dig.at(-1).value, '**$2.85M**');
+  const middleman = middlemanOpeningPriceFields({ valueFormatted: '100M', percent: 10, middlemanFeeFormatted: '10M' }, 'other');
+  assert.equal(middleman.at(-1).value, '**10M**');
+  assert.doesNotMatch(JSON.stringify([farm, dig, middleman]), /###|automatic/i);
+});
+
+test('Price updates still recognize newly styled ticket panels as well as legacy ones', async () => {
+  const legacy = mockTicket('legacy', 'buy', 'skeleton', '3');
+  const compact = mockTicket('compact', 'buy', 'skeleton', '3', { compact: true });
+  const unaffected = mockTicket('unaffected', 'sell', 'skeleton', '3', { compact: true });
+  const guild = { client: { user: { id: BOT } }, channels: { fetch: async () => new Collection([legacy, compact, unaffected].map(item => [item.channel.id, item.channel])) } };
+  const updates = [];
+  const stats = await refreshOpenSpawnerTickets(guild, oldPrices, revised('skeleton', { buy3: '16.5M' }), async (channel, panel) => updates.push([channel.id, panel.description]));
+  assert.deepEqual(stats, { updated: 2, unchanged: 1, failed: 0 });
+  assert.deepEqual(updates.map(([id]) => id), ['legacy', 'compact']);
+  assert.equal(updates[0][1], updates[1][1]);
+  assert.match(updates[1][1], /49\.5M/);
 });

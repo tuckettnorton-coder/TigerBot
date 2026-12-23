@@ -1,5 +1,6 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from 'discord.js';
 import { createTicketChannel, logTicket } from '../../services/ticketService.js';
+import { ticketPanelField } from '../../utils/ticket/openingPanel.js';
 import { clearShulkerDraft, getShulkerDraft, patchShulkerDraft, getTotalShulkerQuantity } from '../../utils/shulkerDrafts.js';
 import { getNextShulkerUpload, getShulkerUploadOrder } from '../selectMenus/shulker_service.js';
 import {
@@ -109,6 +110,7 @@ export default {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const result = await createTicketChannel({
         guild: interaction.guild, user: interaction.user, typeId: 'shulker_service', answers,
+        panelFields: [ticketPanelField('Pricing', 'Confirm with staff', false)],
       });
       if (result.existing) {
         clearShulkerDraft(interaction.guildId, interaction.user.id);
@@ -118,7 +120,6 @@ export default {
       for (const screenshotKind of getShulkerUploadOrder(draft)) {
         await postImage(result.channel, screenshotKind, draft.screenshots[screenshotKind]);
       }
-      await result.channel.send('💬 **Pricing will be discussed with staff in this ticket.** No automatic price calculation is used.');
 
       const displayName = interaction.member?.displayName || interaction.user.globalName || interaction.user.username;
       await logTicket(interaction.guild,

@@ -1,7 +1,8 @@
-import { EmbedBuilder, MessageFlags } from 'discord.js';
+import { MessageFlags } from 'discord.js';
 import { getPaidAdDraft, setPaidAdDraft, clearPaidAdDraft } from '../../utils/paidAdDrafts.js';
 import { loadPaidAdPrices } from '../../utils/paidAdPricing.js';
 import { createTicketChannel, logTicket } from '../../services/ticketService.js';
+import { ticketPanelField } from '../../utils/ticket/openingPanel.js';
 import { clearTicketEphemeral, clearTicketEphemeralLater } from '../../utils/ticketEphemeral.js';
 
 const planInfo = {
@@ -36,45 +37,23 @@ export default {
       await interaction.deferUpdate();
       await clearTicketEphemeral(interaction.user.id);
 
-      const result = await createTicketChannel({ guild: interaction.guild, user: interaction.user, typeId: 'advertisement', answers: {} });
+      const panelFields = [
+        ticketPanelField('Plan', plan.label),
+        ticketPanelField('Plan Price', `$${planPrice.toFixed(2)}`),
+        ticketPanelField('Scheduled Posting', draft.scheduled ? `Yes — ${draft.scheduledTime} (+$${scheduledPrice.toFixed(2)})` : 'No', false),
+        ticketPanelField('Private Channel', plan.privateChannel ? 'Included' : 'Not included'),
+        ticketPanelField('Ping', plan.ping),
+        ticketPanelField('Giveaway', `${giveawayLabel}${giveawayPrice ? ` (+$${giveawayPrice.toFixed(2)})` : ''}`),
+        ticketPanelField('Extension', `${extensionLabel}${extensionPrice ? ` (+$${extensionPrice.toFixed(2)})` : ''}`),
+        ticketPanelField('Duration', `${totalDays} days`),
+        ticketPanelField('Payment Method', payment),
+        ticketPanelField('Total Due', `**$${total.toFixed(2)}**`, false),
+        ticketPanelField('Advertisement Details', 'Server / business name, invite link, and advertisement content.', false),
+      ];
+      const result = await createTicketChannel({ guild: interaction.guild, user: interaction.user, typeId: 'advertisement', panelFields });
       if (result.existing) {
         await interaction.editReply({ content: `❌ You already have an open advertisement ticket: ${result.existing}`, components: [] });
         return;
-      }
-
-      // Keep the normal ticket layout: welcome message stays separate, while all
-      // advertisement facts/questions are placed directly into the regular panel.
-      const messages = await result.channel.messages.fetch({ limit: 10 });
-      const panelMessage = messages.find(
-        (message) => message.author.id === interaction.client.user.id && message.embeds?.some((embed) => embed.title === planInfo[draft.plan]?.label || embed.title === 'Advertisement'),
-      );
-
-      const orderDescription = [
-        `**Plan:** ${plan.label}`,
-        `**Plan Price:** $${planPrice.toFixed(2)}`,
-        `**Scheduled Posting:** ${draft.scheduled ? `Yes — ${draft.scheduledTime} (+$${scheduledPrice.toFixed(2)})` : 'No'}`,
-        `**Private Advertisement Channel:** ${plan.privateChannel ? 'Included' : 'Not included'}`,
-        `**Ping:** ${plan.ping}`,
-        `**Giveaway:** ${giveawayLabel}${giveawayPrice ? ` (+$${giveawayPrice.toFixed(2)})` : ''}`,
-        `**Extension:** ${extensionLabel}${extensionPrice ? ` (+$${extensionPrice.toFixed(2)})` : ''}`,
-        `**Advertisement Duration:** ${totalDays} days`,
-        `**Payment Method:** ${payment}`,
-        '',
-        `### 💵 Total Due: $${total.toFixed(2)}`,
-        '',
-        `### 📢 Advertisement Details`,
-        'Please provide:',
-        '• **Server / Business / Community Name**',
-        '• **Discord Invite Link**',
-        '• **Advertisement Content**',
-      ].join('\n');
-
-      if (panelMessage) {
-        const panelEmbed = EmbedBuilder.from(panelMessage.embeds[0]).setDescription(orderDescription);
-        await panelMessage.edit({ embeds: [panelEmbed] });
-      } else {
-        // Safety fallback if the standard panel could not be located.
-        await result.channel.send({ content: orderDescription });
       }
 
       const displayName = interaction.member?.displayName || interaction.user.globalName || interaction.user.username;

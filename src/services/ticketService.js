@@ -9,6 +9,7 @@ import {
 } from 'discord.js';
 import { TICKET_TYPES } from '../config/ticketTypes.js';
 import { isSpawnerPriceUpdatePanel } from '../config/spawnerPricePanel.js';
+import { buildTicketOpeningEmbed } from '../utils/ticket/openingPanel.js';
 import { ticketLifecycleLogger, TICKET_LIFECYCLE_REASON_PREFIX } from './tickets/ticketLifecycleLogger.js';
 import { storeTranscript, bindTranscriptMessage, bindTicketOwner, getTicketOwner, saveCloseRequest, getCloseRequest, clearCloseRequest, listCloseRequests } from './transcriptStore.js';
 import { createTranscriptToken } from './transcriptArchive.js';
@@ -222,7 +223,7 @@ function buildWelcomeText(guild, template, user, fallback) {
   return text;
 }
 
-export async function createTicketChannel({ guild, user, typeId, answers = {} }) {
+export async function createTicketChannel({ guild, user, typeId, answers = {}, panelFields = [] }) {
   const ticket = TICKET_TYPES[typeId];
   if (!ticket) throw new Error('Unknown ticket type.');
   const existing = await findExistingTicket(guild, user.id, ticket.categoryName);
@@ -277,14 +278,7 @@ export async function createTicketChannel({ guild, user, typeId, answers = {} })
   // Always include the ticket creator's mention and explicitly allow that user mention.
   // This prevents Discord's allowed-mentions settings from silently suppressing the creator ping.
   if (!welcomeText.includes(`<@${user.id}>`)) welcomeText = `<@${user.id}> ${welcomeText}`;
-  const answerFields = Object.keys(answers).length && ticket.form?.length
-    ? ticket.form
-        .filter((field) => answers[field.id] !== undefined && answers[field.id] !== '—')
-        .map((field) => ({ name: field.label, value: String(answers[field.id] ?? '—').slice(0, 1024) }))
-    : [];
-
-  const ticketEmbed = new EmbedBuilder().setTitle(ticket.label).addFields({ name: 'Ticket Code', value: `\`${code}\``, inline: true }, ...answerFields).setFooter({ text: 'Tiger Market • Ticket Support' });
-  if (answers.schematic_url) ticketEmbed.addFields({ name: '📐 Schematic Upload', value: '[Download '+String(answers.schematic_name||'schematic').replace(/[\\[\\]]/g,'').slice(0,900)+']('+answers.schematic_url+')', inline: false });
+  const ticketEmbed = buildTicketOpeningEmbed({ ticket, code, answers, panelFields });
   const ticketActionRow = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('ticket_close').setLabel('Close Ticket').setStyle(ButtonStyle.Danger),
     ...(typeId === 'shulker_service' ? [] : [new ButtonBuilder().setCustomId('calculate_ticket').setLabel('Calculate').setEmoji('🧮').setStyle(ButtonStyle.Primary)]),
@@ -633,4 +627,3 @@ export async function processCloseRequestTimers(client) {
     }
   }
 }
-

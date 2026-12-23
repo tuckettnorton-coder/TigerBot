@@ -2,6 +2,7 @@ import { ChannelType } from 'discord.js';
 import { TICKET_TYPES } from '../config/ticketTypes.js';
 import { SPAWNER_PRICE_UPDATE_TITLE } from '../config/spawnerPricePanel.js';
 import { parseAmount } from '../utils/calculator.js';
+import { TICKET_PANEL_COLOR, getTicketOpeningFieldName } from '../utils/ticket/openingPanel.js';
 import {
   parseSpawnerAmount,
   calculateSpawnerPriceFromPrices,
@@ -50,8 +51,10 @@ function isSpawnerTicket(channel) {
 function readTicketAnswers(embed) {
   if (embed?.title !== DEFINITION.label) return null;
   const field = (id) => {
-    const label = DEFINITION.form.find(item => item.id === id)?.label;
-    return embed.fields?.find(item => normalize(item.name) === normalize(label))?.value;
+    const definition = DEFINITION.form.find(item => item.id === id);
+    if (!definition) return undefined;
+    const labels = [definition.label, getTicketOpeningFieldName(definition)].map(normalize);
+    return embed.fields?.find(item => labels.includes(normalize(item.name)))?.value;
   };
   const answers = {
     buy_or_sell: field('buy_or_sell'),
@@ -65,7 +68,7 @@ export function buildUpdatedSpawnerPriceEmbed(result) {
   const sell = result.trade === 'sell';
   return {
     title: SPAWNER_PRICE_UPDATE_TITLE,
-    color: 0xf0a020,
+    color: TICKET_PANEL_COLOR,
     description: [
       `**Spawner:** ${result.spawnerLabel}`,
       `**Amount:** ${result.quantity.toLocaleString()}`,
