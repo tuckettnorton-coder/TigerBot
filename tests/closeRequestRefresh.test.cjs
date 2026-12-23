@@ -86,18 +86,35 @@ function interaction(ch,member,message){return {channel:ch,member,message,user:{
  assert(priceActive.expiresAt>Date.now()+86390000);
  assert.equal(service.getTicketFromChannel(priceChannel).code,'1234');
  const revisedQuote={title:'Spawner Prices Updated',description:'Total: 1.1B'};
+ const historical=priceTicket.make({embeds:[{title:'Spawner Prices Updated',footer:{text:'Tiger Market • Spawner Price Update'}}],components:[]},bot);
+ const originalPanel=priceTicket.make({embeds:[{title:'Buying/Selling Spawners'}]},bot);
+ const unrelatedQuote=priceTicket.make({embeds:[{title:'Spawner Prices Updated'}]},owner);
+ let recentMessage;
+ for(let i=0;i<120;i++)recentMessage=priceTicket.make({content:'conversation'},owner);
  const revised=await service.requestSpawnerPriceClose(priceChannel,revisedQuote);
- assert(priceTicket.msgs.has(combined.id));assert.equal(combined.components.length,0);
+ assert(!priceTicket.msgs.has(combined.id));assert(!priceTicket.msgs.has(historical.id));
+ assert(priceTicket.msgs.has(originalPanel.id));assert(priceTicket.msgs.has(unrelatedQuote.id));assert(priceTicket.msgs.has(recentMessage.id));
+ assert.equal(priceTicket.msgs.last().id,revised.id);
+ assert.equal([...priceTicket.msgs.values()].filter(m=>m.author.id===bot&&m.embeds?.[0]?.title==='Spawner Prices Updated').length,1);
  assert.equal((await store.getCloseRequest(priceChannel.id)).messageId,revised.id);
  const stalePrice=interaction(priceChannel,priceOwner,combined);await confirm.execute(stalePrice);assert.match(stalePrice.answer,/no longer active/);
  const cancelled=interaction(priceChannel,priceOwner,revised);await cancel.execute(cancelled);
  assert.equal(await store.getCloseRequest(priceChannel.id),null);
  assert.equal(revised.embeds[0].description,'Total: 1.1B');assert.equal(revised.components.length,0);
  const again=await service.requestSpawnerPriceClose(priceChannel,revisedQuote);
+ assert(!priceTicket.msgs.has(revised.id)); // Also delete a cancelled price quote.
  const manual=await service.requestClose(priceChannel,priceStaff);
  assert(priceTicket.msgs.has(again.id));assert.equal(again.components.length,0);
  assert.equal((await store.getCloseRequest(priceChannel.id)).messageId,manual.id);
+ const fresh=await service.requestSpawnerPriceClose(priceChannel,quote);
+ assert(!priceTicket.msgs.has(again.id));assert(!priceTicket.msgs.has(manual.id));
+ assert.equal(priceTicket.msgs.last().id,fresh.id);
+ assert.equal((await store.getCloseRequest(priceChannel.id)).messageId,fresh.id);
+ priceChannel.failSend=true;
+ await assert.rejects(service.requestSpawnerPriceClose(priceChannel,revisedQuote),/send failed/);
+ assert(!priceTicket.msgs.has(fresh.id));assert.equal(await store.getCloseRequest(priceChannel.id),null);
  await assert.rejects(service.requestSpawnerPriceClose(ch,quote),/not a managed spawner/);
- console.log('PASS: integrated spawner quote close request, 24-hour timer, stale buttons, retained price panel on cancellation and refresh');
+ console.log('PASS: integrated spawner price replacement, 24-hour timer, deletion of old and cancelled quotes, latest bottom post, stale buttons, unrelated messages and posting failure');
  console.log('PASS: slash/button refresh, new deadline, legacy panel lookup, concurrent refreshes, expired timer protection, stale buttons, cancellation and failed posting');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+

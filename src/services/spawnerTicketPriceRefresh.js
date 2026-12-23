@@ -1,6 +1,6 @@
 import { ChannelType } from 'discord.js';
 import { TICKET_TYPES } from '../config/ticketTypes.js';
-import { SPAWNER_PRICE_UPDATE_TITLE, isSpawnerPriceUpdatePanel } from '../config/spawnerPricePanel.js';
+import { SPAWNER_PRICE_UPDATE_TITLE } from '../config/spawnerPricePanel.js';
 import { parseAmount } from '../utils/calculator.js';
 import {
   parseSpawnerAmount,
@@ -87,7 +87,6 @@ async function requestPriceClose(channel, embed) {
 }
 
 async function findOriginalTicketPanel(channel, botId) {
-  const previousPinnedUpdates = [];
   let before;
   // Never infer quantity from a channel name (staff can rename tickets).
   // Walk the history so this works on pre-existing and very busy tickets too.
@@ -95,10 +94,9 @@ async function findOriginalTicketPanel(channel, botId) {
     const batch = await channel.messages.fetch({ limit: 100, ...(before ? { before } : {}), cache: false });
     for (const message of batch.values()) {
       if (message.author?.id !== botId) continue;
-      if (message.pinned && isSpawnerPriceUpdatePanel(message)) previousPinnedUpdates.push(message);
       for (const embed of message.embeds || []) {
         const answers = readTicketAnswers(embed);
-        if (answers) return { answers, previousPinnedUpdates };
+        if (answers) return answers;
       }
     }
     if (batch.size < 100) return null;
@@ -123,7 +121,7 @@ export async function refreshOpenSpawnerTickets(guild, previous, next, requestCl
     try {
       const original = await findOriginalTicketPanel(channel, guild.client.user.id);
       if (!original) throw new Error('Original spawner ticket panel not found');
-      const result = getUpdatedTicketCalculation(original.answers, previous, next);
+      const result = getUpdatedTicketCalculation(original, previous, next);
       if (!result) {
         stats.unchanged += 1;
         continue;
@@ -132,11 +130,6 @@ export async function refreshOpenSpawnerTickets(guild, previous, next, requestCl
       // the normal persistent 24-hour timer with Confirm/Cancel controls.
       const update = await requestClose(channel, buildUpdatedSpawnerPriceEmbed(result));
       await update.pin('TigerBot: latest spawner ticket price');
-      // Keep the old notices in the transcript, but only pin the latest quote.
-      // Never unpin the original ticket/control panel or unrelated messages.
-      for (const old of original.previousPinnedUpdates) {
-        await old.unpin('TigerBot: superseded spawner ticket price');
-      }
       stats.updated += 1;
     } catch (error) {
       stats.failed += 1;

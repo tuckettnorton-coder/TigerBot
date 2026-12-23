@@ -331,10 +331,10 @@ export async function requestSpawnerPriceClose(channel, priceEmbed) {
       !isSpawnerPriceUpdatePanel({ embeds: [priceEmbed] })) {
     throw new Error('This is not a managed spawner price update.');
   }
-  return replaceCloseRequest(channel, ticket, () => [priceEmbed], true);
+  return replaceCloseRequest(channel, ticket, () => [priceEmbed], { replacePriceQuote: true });
 }
 
-async function replaceCloseRequest(channel, ticket, buildEmbeds, requireOriginalOwner = false) {
+async function replaceCloseRequest(channel, ticket, buildEmbeds, { replacePriceQuote = false } = {}) {
   return withCloseRequestLock(channel.id, async () => {
     // Use the persisted original owner, not an added participant's overwrite.
     let ownerId = await getTicketOwner(channel.id);
@@ -342,17 +342,22 @@ async function replaceCloseRequest(channel, ticket, buildEmbeds, requireOriginal
       const topicOwnerMatch = String(channel.topic || '').match(/Ticket owner:\s*(\d{17,20})\b/);
       if (topicOwnerMatch) ownerId = topicOwnerMatch[1];
     }
-    if (!ownerId && requireOriginalOwner) throw new Error('Original ticket owner not found');
+    if (!ownerId && replacePriceQuote) throw new Error('Original ticket owner not found');
     if (!ownerId) ownerId = ticket.openerId;
 
     const active = await getCloseRequest(channel.id);
-    const oldPanels = await findCloseRequestPanels(channel, active);
+    const oldPanels = await findCloseRequestPanels(channel, active, replacePriceQuote);
+    // Replacing a price quote can remove multiple historical panels. Clear
+    // the old deadline first so a partial deletion or failed post cannot
+    // leave an invisible timer that closes the ticket.
+    if (active && replacePriceQuote) await clearCloseRequest(channel.id);
     for (const oldPanel of oldPanels) {
       try {
-        // A combined panel is also the customer's price quote. Disable its
-        // old buttons without deleting the price or disturbing its pin.
-        if (isSpawnerPriceUpdatePanel(oldPanel)) await oldPanel.edit({ components: [], allowedMentions: { parse: [] } });
-        else await oldPanel.delete();
+        // Manual /closerequest still preserves a current quote. Only a NEW
+        // price update deletes previous price quotes, including cancelled ones.
+        if (isSpawnerPriceUpdatePanel(oldPanel) && !replacePriceQuote) {
+          await oldPanel.edit({ components: [], allowedMentions: { parse: [] } });
+        } else await oldPanel.delete();
       } catch (error) {
         if (Number(error?.code) !== 10008) throw error;
       }
@@ -360,7 +365,7 @@ async function replaceCloseRequest(channel, ticket, buildEmbeds, requireOriginal
 
     // Cancel the previous timer before sending its replacement. If posting
     // fails, a removed request must not silently close the ticket later.
-    if (active) await clearCloseRequest(channel.id);
+    if (active && !replacePriceQuote) await clearCloseRequest(channel.id);
 
     const ownerMention = `<@${ownerId}>`;
     const closeRequestedAt = Math.floor(Date.now() / 1000);
@@ -380,9 +385,9 @@ function isCloseRequestPanel(message, botId) {
     message.components?.some((row) => row.components?.some((button) => button.customId === 'ticket_close_confirm'));
 }
 
-async function findCloseRequestPanels(channel, active) {
+async function findCloseRequestPanels(channel, active, includePreviousPriceQuotes = false) {
   const botId = channel.client.user.id;
-  if (active?.messageId) {
+  if (active?.messageId && !includePreviousPriceQuotes) {
     try {
       const panel = await channel.messages.fetch({ message: active.messageId, force: true });
       if (isCloseRequestPanel(panel, botId)) return [panel];
@@ -391,15 +396,18 @@ async function findCloseRequestPanels(channel, active) {
     }
   }
 
-  // Older requests only stored their deadline. Find their panels even when
-  // the ticket has more than 25 recent messages or the bot has restarted.
+  // Find legacy requests and, on price changes, all older price quotes (even
+  // ones with cancelled buttons) regardless of how busy the ticket is.
   const panels = [];
   let before;
   while (true) {
     const batch = await channel.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
     if (!batch.size) break;
     for (const message of batch.values()) {
-      if (isCloseRequestPanel(message, botId)) panels.push(message);
+      if (isCloseRequestPanel(message, botId) ||
+          (includePreviousPriceQuotes && message.author?.id === botId && isSpawnerPriceUpdatePanel(message))) {
+        panels.push(message);
+      }
     }
     if (batch.size < 100) break;
     before = batch.last().id;
@@ -625,3 +633,4 @@ export async function processCloseRequestTimers(client) {
     }
   }
 }
+

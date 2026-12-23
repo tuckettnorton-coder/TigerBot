@@ -1,5 +1,6 @@
 // A price update can also be the active close-request panel. Keep its quote
-// intact when the request is cancelled or replaced by a newer close request.
+// intact when cancelled or replaced by a manual close request; a new price
+// update deletes the older quote.
 export const SPAWNER_PRICE_UPDATE_TITLE = 'Spawner Prices Updated';
 
 export function isSpawnerPriceUpdatePanel(message) {
