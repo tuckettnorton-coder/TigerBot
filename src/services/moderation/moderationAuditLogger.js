@@ -41,16 +41,17 @@ export function classifyModerationEntry(entry) {
 
 // The marker is interpreted ONLY when the executor is this bot. Other bots' reasons
 // are preserved verbatim and their claimed moderator is never treated as verified.
-export function moderatorAuditReason(moderatorId, reason, proofId = null) {
+export function moderatorAuditReason(moderatorId, reason, proofId = null, requestId = null) {
   const proofMarker = /^[a-f0-9]{32}$/.test(proofId ?? '') ? ` proof:${proofId}` : '';
-  const prefix = `[TigerBot moderator:${moderatorId}${proofMarker}] `;
+  const requestMarker = /^\d{17,20}$/.test(requestId ?? '') ? ` request:${requestId}` : '';
+  const prefix = `[TigerBot moderator:${moderatorId}${proofMarker}${requestMarker}] `;
   return prefix + String(reason || 'No reason provided').slice(0, 512 - prefix.length).replace(/[\uD800-\uDBFF]$/, '');
 }
 
 function ownModerationMarker(entry, botId, executor = entry.executor) {
   const executorId = entry.executorId ?? executor?.id;
   if (!executorId || executorId !== botId) return null;
-  return /^\[TigerBot moderator:(\d{17,20})(?: proof:([a-f0-9]{32}))?\] /.exec(entry.reason || '');
+  return /^\[TigerBot moderator:(\d{17,20})(?: proof:([a-f0-9]{32}))?(?: request:(\d{17,20}))?\] /.exec(entry.reason || '');
 }
 
 function durationText(ms) {
@@ -82,7 +83,12 @@ export function buildModerationEmbed(entry, botId, executor = entry.executor) {
   let reason = entry.reason || 'No reason provided';
   const ownBot = executorId != null && executorId === botId;
   const match = ownModerationMarker(entry, botId, executor);
-  if (match) reason = reason.slice(match[0].length) || 'No reason provided';
+  if (match) {
+    reason = reason.slice(match[0].length) || 'No reason provided';
+    // Older ban requests stored their request ID in the message text rather
+    // than the private audit marker. Keep the public ban log clean on recovery.
+    if (action.type === 'ban' && !match[3]) reason = reason.replace(/^\[Ban request \d{17,20}\] /, '') || 'No reason provided';
+  }
   const viaBot = ownBot || executor?.bot === true;
   const fields = [
     { name: 'User', value: mention(targetId), inline: true },
@@ -162,11 +168,12 @@ export class ModerationAuditLogger {
       action: action.type, targetId: entry.targetId ?? entry.target?.id ?? entry.target?.user?.id,
       moderatorId: marker[1],
     }) : null;
-    if (proof) embed.image = { url: `attachment://${proof.name}` };
+    if (proof && !proof.fileOnly) embed.image = { url: `attachment://${proof.name}` };
+    else if (proof?.fileOnly) embed.fields.push({ name: 'Proof', value: `\`${proof.name}\``, inline: false });
     else if (proofId) embed.fields.push({ name: 'Proof', value: 'Attachment unavailable', inline: false });
     // Upload a new attachment, instead of displaying a temporary Discord CDN URL.
     // Keep the existing audit ID / nonce to avoid duplicate log panels.
-    await channel.send({ embeds: [embed], ...(proof ? { files: [proof] } : {}),
+    await channel.send({ embeds: [embed], ...(proof ? { files: [{ attachment: proof.attachment, name: proof.name }] } : {}),
       allowedMentions: { parse: [] }, nonce: entry.id, enforceNonce: true });
     state.seen.push({ id: entry.id, at: entryTime(entry) });
     const saved = await this.save(guild, state);

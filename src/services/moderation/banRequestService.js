@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { PermissionFlagsBits } from 'discord.js';
 import { ModerationService } from './moderationService.js';
 import { MODERATION_LOG_CHANNELS } from './moderationAuditLogger.js';
+import { storeBanRequestAuditProof } from './moderationProof.js';
 
 export const BAN_REQUEST_CHANNEL_ID = '1585502227722797117';
 export const BAN_REQUEST_LOG_CHANNEL_ID = MODERATION_LOG_CHANNELS.ban;
@@ -217,8 +218,10 @@ export class BanRequestService {
   // Persist the approval intent before the irreversible action. A retry after a
   // restart checks the actual ban's request marker; it never blindly re-bans.
   matchesBan(request, ban) {
-    return typeof ban?.reason === 'string' &&
-      ban.reason.startsWith('[TigerBot moderator:' + request.reviewedBy + '] [Ban request ' + request.id + '] ');
+    if (typeof ban?.reason !== 'string') return false;
+    const marker = /^\[TigerBot moderator:(\d{17,20})(?: proof:[a-f0-9]{32})?(?: request:(\d{17,20}))?\] /.exec(ban.reason);
+    if (!marker || marker[1] !== request.reviewedBy) return false;
+    return marker[2] === request.id || (!marker[2] && ban.reason.slice(marker[0].length).startsWith('[Ban request ' + request.id + '] '));
   }
   async settleApproval(guild, state, request, actionSucceeded = false) {
     if (!actionSucceeded && !this.matchesBan(request, await this.currentBan(guild, request.targetId))) {
@@ -245,7 +248,7 @@ export class BanRequestService {
       if (!request || request.status !== 'pending' || !request.messageId || request.messageId !== messageId) {
         throw new BanRequestError('This ban request is no longer pending.');
       }
-      await this.proof(guild, request);
+      const proof = await this.proof(guild, request);
       if (decision === 'approve') {
         if ([reviewerId, guild.ownerId, guild.client.user.id].includes(request.targetId)) {
           throw new BanRequestError('You cannot approve a ban of yourself, the server owner or TigerBot.');
@@ -261,7 +264,11 @@ export class BanRequestService {
         Object.assign(request, { status: 'approving', reviewedBy: reviewerId, reviewedAt: this.now(), decisionReason });
         await this.save(guild, state);
         try {
-          await this.moderation.banUser({ guild, user, moderator: reviewer, reason: request.reason, auditRequestId: request.id });
+          const auditRequestProofId = await storeBanRequestAuditProof(guild, {
+            action: 'ban', targetId: request.targetId, moderatorId: reviewerId,
+          }, proof);
+          await this.moderation.banUser({ guild, user, moderator: reviewer, reason: request.reason,
+            auditRequestId: request.id, auditRequestProofId });
         } catch (error) {
           this.logger.error('Ban request action failed; checking whether Discord applied it:', error);
           try {
@@ -302,7 +309,8 @@ export class BanRequestService {
       request.weeklyRecorded = true;
       await this.save(guild, state);
     }
-    // Both copies contain newly uploaded evidence, not a temporary CDN URL.
+    // Only the request channel gets a decision panel. The normal moderation
+    // audit logger handles successful Discord bans and credits the reviewer.
     if (!request.reviewLogId) {
       const channel = await this.channel(guild, BAN_REQUEST_CHANNEL_ID);
       const message = await channel.send({ ...buildBanRequestPanel(request, await this.proof(guild, request)),
@@ -319,14 +327,8 @@ export class BanRequestService {
       request.pendingDeleted = true;
       await this.save(guild, state);
     }
-    if (!request.banLogId) {
-      const channel = await this.channel(guild, BAN_REQUEST_LOG_CHANNEL_ID);
-      const message = await channel.send({ ...buildBanRequestPanel(request, await this.proof(guild, request)),
-        nonce: nonce(request.id, 'ban-log'), enforceNonce: true });
-      request.banLogId = message.id;
-      await this.save(guild, state);
-    }
-    // Cleanup is safe only after both final panels have saved the proof.
+    // The regular audit logger holds its own independent copy of the proof.
+    // Denials never create an audit proof or send anything to the ban log.
     await guild.client.db.delete(this.proofKey(guild, request.id));
     delete state.requests[request.id];
     await this.save(guild, state);

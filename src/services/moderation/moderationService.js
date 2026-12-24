@@ -222,7 +222,8 @@ export class ModerationService {
     reason = 'No reason provided',
     deleteDays = 0,
     proof = null,
-    auditRequestId = null
+    auditRequestId = null,
+    auditRequestProofId = null
   }) {
     try {
       if (!guild || !user || !moderator) {
@@ -263,7 +264,7 @@ export class ModerationService {
       // Only the request workflow supplies a verified interaction ID. The marker
       // lets recovery confirm a ban was applied without repeating the action.
       const auditReason = /^\d{17,20}$/.test(auditRequestId ?? '')
-        ? moderatorAuditReason(moderator.id, `[Ban request ${auditRequestId}] ${reason}`, proofId)
+        ? moderatorAuditReason(moderator.id, reason, auditRequestProofId || proofId, auditRequestId)
         : moderatorAuditReason(moderator.id, reason, proofId);
       const { dmStatus } = await withRemovalNotice(user, { guild, action: 'ban', reason },
         () => guild.members.ban(user.id, { reason: auditReason }));

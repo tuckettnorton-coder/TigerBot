@@ -4,7 +4,7 @@ import {
   MODERATION_LOG_CHANNELS, ModerationAuditLogger, buildModerationEmbed,
   classifyModerationEntry, moderatorAuditReason,
 } from '../src/services/moderation/moderationAuditLogger.js';
-import { MAX_PROOF_BYTES, storeModerationProof, loadModerationProof, ModerationProofError } from '../src/services/moderation/moderationProof.js';
+import { MAX_PROOF_BYTES, storeModerationProof, storeBanRequestAuditProof, loadModerationProof, ModerationProofError } from '../src/services/moderation/moderationProof.js';
 
 const human = '111111111111111111';
 const bot = '222222222222222222';
@@ -220,4 +220,44 @@ test('storage failure prevents the proof-bearing action from proceeding', async 
   const m = mock();
   m.guild.client.db.set = async () => false;
   await assert.rejects(storeModerationProof(m.guild, proofDetails('ban'), uploadedImage, fakeImageFetch), /Could not save the proof image/);
+});
+
+test('approved request video proof is a downloadable attachment in the regular ban log', async () => {
+  const m = mock();
+  const video = Buffer.from('video file example');
+  const requestId = '987654321098765432';
+  const id = await storeBanRequestAuditProof(m.guild, proofDetails('ban'), { name: 'proof-clip.mp4', data: video.toString('base64') });
+  const service = new ModerationAuditLogger(logger, at - 1000);
+  const reason = moderatorAuditReason(human, 'Inappropriate content', id, requestId);
+  assert.match(reason, /request:987654321098765432/);
+  const own = ownAudit(22, id, { reason });
+  await service.handleEntry(own, m.guild);
+  await service.handleEntry(own, m.guild);
+  assert.equal(m.sent.length, 1);
+  const { id: channelId, payload } = m.sent[0];
+  assert.equal(channelId, MODERATION_LOG_CHANNELS.ban);
+  assert.equal(payload.embeds[0].title, 'Member banned');
+  assert.equal(field(payload.embeds[0], 'Reason'), 'Inappropriate content');
+  assert.match(field(payload.embeds[0], 'Moderator / executor'), new RegExp(human));
+  assert.equal(payload.embeds[0].image, undefined);
+  assert.equal(payload.files[0].name, 'proof-clip.mp4');
+  assert.deepEqual(payload.files[0].attachment, video);
+  assert.equal(await loadModerationProof(m.guild, id, proofDetails('ban')), null);
+});
+
+test('legacy request reasons remain clean for TigerBot, but another bot cannot claim a reviewer or proof', async () => {
+  const m = mock();
+  const requestId = '987654321098765432';
+  const id = await storeBanRequestAuditProof(m.guild, proofDetails('ban'), { name: 'proof-screenshot.png', data: png.toString('base64') });
+  const reason = moderatorAuditReason(human, 'Confirmed abuse', id, requestId);
+  const service = new ModerationAuditLogger(logger, at - 1000);
+  await service.handleEntry(ownAudit(22, id, { reason, executorId: externalBot, executor: { id: externalBot, bot: true } }), m.guild);
+  assert.equal(m.sent[0].payload.files, undefined);
+  assert.match(field(m.sent[0].payload.embeds[0], 'Moderator / executor'), new RegExp(externalBot));
+  assert.equal(field(m.sent[0].payload.embeds[0], 'Reason'), reason);
+  const legacy = ownAudit(22, null, { reason: moderatorAuditReason(human, '[Ban request ' + requestId + '] Confirmed abuse') });
+  const embed = buildModerationEmbed(legacy, bot);
+  assert.equal(field(embed, 'Reason'), 'Confirmed abuse');
+  await service.handleEntry(ownAudit(22, id, { reason }), m.guild);
+  assert.deepEqual(m.sent.at(-1).payload.files[0].attachment, png);
 });

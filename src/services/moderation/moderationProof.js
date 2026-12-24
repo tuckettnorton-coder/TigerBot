@@ -61,15 +61,45 @@ export async function storeModerationProof(guild, details, attachment, fetchImag
   return id;
 }
 
+// Ban requests already store verified Discord-uploaded bytes. Copy them to the
+// audit proof store before the ban so the regular audit logger can attach them
+// independently of the request panel's delivery and cleanup.
+export async function storeBanRequestAuditProof(guild, details, proof) {
+  if (details.action !== 'ban' || !proof || !/^proof-[a-zA-Z0-9._-]{1,100}$/.test(proof.name || '') ||
+      typeof proof.data !== 'string' || proof.data.length > Math.ceil(MAX_PROOF_BYTES / 3) * 4) {
+    throw new ModerationProofError('The saved ban request proof is invalid.');
+  }
+  const attachment = Buffer.from(proof.data, 'base64');
+  if (!attachment.length || attachment.length > MAX_PROOF_BYTES) throw new ModerationProofError('The saved ban request proof is invalid.');
+  const extension = imageExtension(attachment);
+  const id = randomUUID().replaceAll('-', '');
+  const stored = { action: 'ban', targetId: details.targetId, moderatorId: details.moderatorId,
+    kind: 'ban-request', name: extension ? `proof.${extension}` : proof.name, data: attachment.toString('base64') };
+  if (await guild.client.db.set(key(guild.id, id), stored, PROOF_TTL_SECONDS) === false) {
+    throw new ModerationProofError('Could not save the ban request proof for the regular ban log.');
+  }
+  return id;
+}
+
 export async function loadModerationProof(guild, id, details) {
   if (!PROOF_ID.test(id ?? '') || !['ban', 'kick'].includes(details.action)) return null;
   const db = guild.client.db;
   const stored = typeof db.getDurable === 'function' ? await db.getDurable(key(guild.id, id)) : await db.get(key(guild.id, id));
   if (!stored || stored.action !== details.action || stored.targetId !== details.targetId ||
-      stored.moderatorId !== details.moderatorId || !/^proof\.(png|jpg|gif|webp)$/.test(stored.name || '') ||
+      stored.moderatorId !== details.moderatorId ||
       typeof stored.data !== 'string' || stored.data.length > Math.ceil(MAX_PROOF_BYTES / 3) * 4) return null;
   const attachment = Buffer.from(stored.data, 'base64');
-  if (!attachment.length || attachment.length > MAX_PROOF_BYTES || stored.name !== `proof.${imageExtension(attachment)}`) return null;
+  if (!attachment.length || attachment.length > MAX_PROOF_BYTES) return null;
+  const extension = imageExtension(attachment);
+  if (stored.kind === 'ban-request') {
+    if (details.action !== 'ban') return null;
+    if (extension && stored.name === `proof.${extension}`) return { attachment, name: stored.name };
+    if (!extension && /^proof-[a-zA-Z0-9._-]{1,100}$/.test(stored.name || '')) {
+      return { attachment, name: stored.name, fileOnly: true };
+    }
+    return null;
+  }
+  if (!extension || stored.name !== `proof.${extension}`) return null;
   return { attachment, name: stored.name };
 }
 
