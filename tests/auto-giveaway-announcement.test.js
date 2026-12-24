@@ -24,3 +24,11 @@ test('manual or winnerless announcements have no claim buttons', () => {
   openAutoClaimWindow(g);
   assert.equal(createGiveawayWinnerAnnouncement(g).components, undefined);
 });
+
+test('one auto winner gets only the congratulations line and the claim button', () => {
+  const g = { autoGiveawayId: 'auto-1', messageId: '123', winnerIds: ['456'], prize: '15m', ended: true };
+  openAutoClaimWindow(g);
+  const announcement = createGiveawayWinnerAnnouncement(g);
+  assert.equal(announcement.content, 'Congratulations **<@456>**! You won the **15m**!');
+  assert.deepEqual(announcement.components.flatMap(row => row.toJSON().components.map(b => b.label)), ['Claim Giveaway']);
+});

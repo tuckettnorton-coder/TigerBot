@@ -101,7 +101,7 @@ export function createGiveawayWinnerAnnouncement(giveaway) {
   const components = createAutoClaimRows(giveaway);
   if (!components.length) return { content, allowedMentions: { parse: [], users: winners } };
   return {
-    content: content + '\nClaim within 24 hours using your button below.',
+    content,
     components,
     allowedMentions: { users: winners },
   };
