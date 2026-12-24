@@ -3,14 +3,21 @@ import { createEmbed } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
 
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { deduct, removeOption } from '../../services/teamStatsPanel.js';
+
 export default {
+  slashOnly: true,
     data: new SlashCommandBuilder()
     .setName("stats")
-    .setDescription("View bot statistics"),
+    .setDescription("Bot statistics and team point management")
+    .setDMPermission(false)
+    .addSubcommand(sub => sub.setName('bot').setDescription('View bot statistics'))
+    .addSubcommand(removeOption),
 
   async execute(interaction) {
+    if (interaction.options.getSubcommand() === 'remove') return deduct(interaction);
     try {
-      await InteractionHelper.safeDefer(interaction);
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       
       const totalGuilds = interaction.client.guilds.cache.size;
       const totalMembers = interaction.client.guilds.cache.reduce(

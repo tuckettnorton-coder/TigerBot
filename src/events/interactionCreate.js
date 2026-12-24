@@ -1,3 +1,4 @@
+import { navigate } from '../services/teamStatsPanel.js';
 import { Events, MessageFlags } from 'discord.js';
 import { logger } from '../utils/logger.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
@@ -66,6 +67,10 @@ export default {
 
     return runWithTraceContext(interactionTraceContext, async () => {
       try {
+        if (interaction.customId?.startsWith('team:')) {
+          await navigate(interaction);
+          return;
+        }
         InteractionHelper.patchInteractionResponses(interaction);
         ResponseCoordinator.attach(interaction);
 

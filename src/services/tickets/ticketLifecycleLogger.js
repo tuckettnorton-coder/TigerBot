@@ -163,6 +163,9 @@ export class TicketLifecycleLogger {
         if (data.type === 'close' && current.status === 'closed') return;
         if (data.type === 'rename' && (!data.oldName || !data.newName || data.oldName === data.newName)) return;
         const event = { ...current, ...data, id, at };
+        if (data.type === 'rename' || data.type === 'close') {
+          await guild.client.teamStats?.record(guild, data.actorId, data.type, current.ticketId, current);
+        }
         state.pending.push(event);
         await db.set(this.outboxKey(guild), state);
         const next = { ...current };

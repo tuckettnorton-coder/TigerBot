@@ -77,6 +77,7 @@ export class WarningAuditLogger {
       await this.queue(guild, async () => {
         const state = await this.state(guild);
         if (state.sent.includes(warning.id) || state.pending.some(item => item.id === warning.id)) return;
+        await guild.client.teamStats?.record(guild, warning.moderatorId, 'warn', warning.id);
         state.pending.push(warning);
         await guild.client.db.set(this.key(guild), state);
       });

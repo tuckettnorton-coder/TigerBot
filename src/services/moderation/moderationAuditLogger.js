@@ -152,6 +152,8 @@ export class ModerationAuditLogger {
     if (!action || entryTime(entry) < Math.max(state.startAt, state.checkedAt - OVERLAP_MS) ||
         state.seen.some(item => item.id === entry.id)) return;
 
+    const actor = ownModerationMarker(entry, guild.client.user.id)?.[1] || entry.executorId || entry.executor?.id;
+    await guild.client.teamStats?.record(guild, actor, action.type, entry.id);
     const channelId = MODERATION_LOG_CHANNELS[action.type];
     const channel = guild.channels.cache.get(channelId) ?? await guild.channels.fetch(channelId);
     if (!channel?.isTextBased() || typeof channel.send !== 'function' || channel.guildId !== guild.id) {

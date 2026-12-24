@@ -1,4 +1,5 @@
 ﻿import 'dotenv/config';
+import { TeamStats } from './services/teamStats.js';
 import { Client, Collection, GatewayIntentBits } from 'discord.js';
 import { REST } from '@discordjs/rest';
 import express from 'express';
@@ -107,6 +108,8 @@ class TitanBot extends Client {
       await this.loadHandlers();
       startupLog('Handlers loaded');
 
+      this.teamStats = new TeamStats();
+      this.teamStats.install(this);
       initializeMusic(this);
       
       startupLog('Logging into Discord...');
@@ -467,6 +470,7 @@ class TitanBot extends Client {
 
       // Release the lock before closing the pool; the lock holds one checked-out connection.
       logger.info('Releasing single-instance PostgreSQL lock...');
+      await this.teamStats?.stop().catch(error => logger.error('Stats shutdown failed', error));
       await releaseBotInstanceLock();
 
       // Close database connection

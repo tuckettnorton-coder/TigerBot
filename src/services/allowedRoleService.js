@@ -281,6 +281,8 @@ export class AllowedRoleService {
     }
     this.addLog(state, op);
     await this.save(guild, state);
+    if (op.staffActor) await guild.client.teamStats?.record(guild, op.actorId,
+      op.type === 'tempremove' ? 'tempremove' : op.action, op.id);
     return true;
   }
 
@@ -408,8 +410,10 @@ export class AllowedRoleService {
         const recorded = state.temporary[key];
         const temporary = recorded && at >= recorded.grantedAt ? recorded : null;
         if (temporary) delete state.temporary[key];
+        const type = added ? 'give' : temporary ? 'tempremove' : 'remove';
+        if (staffActor) await guild.client.teamStats?.record(guild, actorId, type, id, null, executor);
         this.addLog(state, {
-          id, type: added ? 'give' : temporary ? 'tempremove' : 'remove', userId, roleId, actorId, at,
+          id, type, userId, roleId, actorId, at,
           expiresAt: !added ? temporary?.expiresAt : null, durationMs: !added ? temporary?.durationMs : null,
           originalActor: temporary?.grantedBy, source: 'Discord audit log (external action)', staffActor,
           note: entry.reason || undefined,

@@ -284,6 +284,7 @@ export class AbsenceService {
     const event = { ...op, at: now };
     this.queue(state, event);
     await this.save(guild, state);
+    if (op.type === 'set') await guild.client.teamStats?.record(guild, op.userId, 'absence', op.id, null, member);
     return event;
   }
   async change(guild, userId, action, id, durationMs) {

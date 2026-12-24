@@ -367,7 +367,7 @@ export async function requestClose(channel, member) {
   const staffDefinition = definition || { pingRoles: [], accessRoles: [] };
   if (!isStaffForTicket(member, staffDefinition)) throw new Error('Only the ticket staff team can request a close.');
 
-  return replaceCloseRequest(channel, ticket, ({ ownerMention, expiresAtUnix, closeRequestedAt }) => {
+  const posted = await replaceCloseRequest(channel, ticket, ({ ownerMention, expiresAtUnix, closeRequestedAt }) => {
     const staffName = member.displayName || member.user?.displayName || member.user?.username || member.user?.tag || 'Staff Member';
     const embed = new EmbedBuilder()
       .setTitle('Close Request')
@@ -376,6 +376,9 @@ export async function requestClose(channel, member) {
       .setFooter({ text: `Powered by TicketCord.com • <t:${closeRequestedAt}:f>` });
     return [embed];
   });
+  if (posted) await channel.guild.client?.teamStats?.record(channel.guild, member.id, 'request', channel.id,
+    { typeId: ticket.typeId, ownerId: String(channel.topic || '').match(/^Ticket owner:\s*(\d+)/)?.[1] || ticket.openerId }, member);
+  return posted;
 }
 
 // Internal price-update path only: use the same saved timer and buttons as

@@ -209,6 +209,7 @@ export class BanRequestService {
       const request = { id, requesterId, targetId, reason, submittedAt: this.now(), status: 'pending' };
       state.requests[id] = request;
       await this.save(guild, state);
+      await guild.client.teamStats?.record(guild, requesterId, 'banRequest', id, null, requester);
       try { await this.publishPending(guild, state, request); }
       catch (error) { this.logger.error('Ban request publication will retry:', error); }
       return { queued: !request.messageId };
