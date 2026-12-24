@@ -1,6 +1,6 @@
 import { logger } from '../utils/logger.js';
 
-// Only these fifteen Tiger Market roles are managed. Discord role hierarchy
+// Only these Tiger Market roles are managed. Discord role hierarchy
 // decides precedence between assigned roles, including across staff sections.
 export const STAFF_NICKNAME_RANKS = Object.freeze([
   ['1584367040930517205', 'Sr Admin'],
@@ -18,6 +18,7 @@ export const STAFF_NICKNAME_RANKS = Object.freeze([
   ['1584368409397694555', 'Sr Builder'],
   ['1517213500655796265', 'Builder'],
   ['1536861272610709534', 'Jr Builder'],
+  ['1585461267785846784', 'Media Mod'],
 ].map(Object.freeze));
 
 export function getStaffNicknameRank(member) {
