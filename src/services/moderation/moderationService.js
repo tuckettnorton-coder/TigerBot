@@ -85,15 +85,17 @@ export class ModerationService {
     }
   }
 
-  static async recordWeeklyAction(guildId, moderatorId, action) {
+  static async recordWeeklyAction(guildId, moderatorId, action, requestId = null) {
     if (!['ban', 'kick'].includes(action)) return;
 
     const key = `moderation_weekly_limit_${guildId}_${moderatorId}_${action}`;
     const weekStart = getWeekStart();
     const current = await getFromDb(key, { weekStart, count: 0 });
     const usage = current?.weekStart === weekStart ? current : { weekStart, count: 0 };
+    if (requestId && usage.requestIds?.includes(requestId)) return;
     usage.count += 1;
-    await setInDb(key, usage);
+    if (requestId) usage.requestIds = [...(usage.requestIds || []), requestId];
+    if (await setInDb(key, usage) === false && requestId) throw new Error('Ban request weekly moderation count could not be recorded.');
   }
 
   static buildHierarchyMessage({ actor, actorRole, targetRole, targetLabel, action }) {
@@ -219,7 +221,8 @@ export class ModerationService {
     moderator,
     reason = 'No reason provided',
     deleteDays = 0,
-    proof = null
+    proof = null,
+    auditRequestId = null
   }) {
     try {
       if (!guild || !user || !moderator) {
@@ -257,8 +260,13 @@ export class ModerationService {
       }
 
       const proofId = await prepareProof(guild, 'ban', user.id, moderator.id, proof);
+      // Only the request workflow supplies a verified interaction ID. The marker
+      // lets recovery confirm a ban was applied without repeating the action.
+      const auditReason = /^\d{17,20}$/.test(auditRequestId ?? '')
+        ? moderatorAuditReason(moderator.id, `[Ban request ${auditRequestId}] ${reason}`, proofId)
+        : moderatorAuditReason(moderator.id, reason, proofId);
       const { dmStatus } = await withRemovalNotice(user, { guild, action: 'ban', reason },
-        () => guild.members.ban(user.id, { reason: moderatorAuditReason(moderator.id, reason, proofId) }));
+        () => guild.members.ban(user.id, { reason: auditReason }));
 
       const caseId = await logModerationAction({
         client: guild.client,

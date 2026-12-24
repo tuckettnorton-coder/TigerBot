@@ -1,0 +1,31 @@
+name: Ban request moderation tests
+on:
+  push:
+    paths:
+      - 'src/services/moderation/**'
+      - 'src/commands/Moderation/banrequest.js'
+      - 'src/interactions/buttons/ban_request_review.js'
+      - 'src/interactions/modals/ban_request_decision.js'
+      - 'src/events/ready.js'
+      - 'tests/banRequestService.test.js'
+      - '.github/workflows/ban-request-tests.yml'
+  pull_request:
+    paths:
+      - 'src/services/moderation/**'
+      - 'src/commands/Moderation/banrequest.js'
+      - 'src/interactions/buttons/ban_request_review.js'
+      - 'src/interactions/modals/ban_request_decision.js'
+      - 'src/events/ready.js'
+      - 'tests/banRequestService.test.js'
+      - '.github/workflows/ban-request-tests.yml'
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: node --test tests/banRequestService.test.js tests/moderationAuditLogger.test.js tests/punishment-notice.test.js

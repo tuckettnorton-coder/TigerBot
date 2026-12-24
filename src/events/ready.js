@@ -10,6 +10,7 @@ import { resetGuildWarningsOnce } from "../services/moderation/warningReset.js";
 import { sponsorService } from "../services/sponsorService.js";
 import { allowedRoleService } from "../services/allowedRoleService.js";
 import { absenceService } from "../services/absenceService.js";
+import { banRequestService } from "../services/moderation/banRequestService.js";
 import { migrateBuildingBuilderRole } from "../commands/Utility/building-update.js";
 import { reconcileSpawnerTicketPermissions } from "../services/ticketService.js";
 import { restoreCountdowns } from "../handlers/countdownButtons.js";
@@ -36,6 +37,7 @@ export default {
       sponsorService.start(client);
       allowedRoleService.start(client);
       absenceService.start(client);
+      banRequestService.start(client);
       void restoreCountdowns(client).catch(error => logger.warn('Initial countdown recovery failed:', error));
       client.user.setPresence(config.bot.presence);
 
