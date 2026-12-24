@@ -227,6 +227,7 @@ export const giveawayEndHandler = {
             giveaway.winnerIds = winners;
             giveaway.endedAt = new Date().toISOString();
             giveaway.endedBy = interaction.user.id;
+            if (!giveaway.autoGiveawayId) giveaway.regularClaimsTracked = true;
             openAutoClaimWindow(giveaway);
 
             await saveGiveaway(client, interaction.guildId, giveaway);
@@ -357,6 +358,7 @@ export const giveawayRerollHandler = {
             giveaway.winnerIds = newWinners;
             giveaway.rerolledAt = new Date().toISOString();
             giveaway.rerolledBy = interaction.user.id;
+            if (!giveaway.autoGiveawayId) giveaway.regularClaimsTracked = true;
             openAutoClaimWindow(giveaway);
 
             await saveGiveaway(client, interaction.guildId, giveaway);

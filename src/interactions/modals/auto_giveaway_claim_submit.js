@@ -31,7 +31,7 @@ export default {
         if (!answers.win_ss || !answers.ign) return interaction.editReply('❌ Please complete both fields and click Claim again.');
 
         const typeId = 'claim_giveaway';
-        const result = await createTicketChannel({ guild: interaction.guild, user: interaction.user, typeId, answers });
+        const result = await createTicketChannel({ guild: interaction.guild, user: interaction.user, typeId, answers, autoClaim: true });
         if (result.existing) return interaction.editReply(result.limitMessage);
 
         giveaway.autoClaimTickets = { ...giveaway.autoClaimTickets, [winnerId]: result.channel.id };

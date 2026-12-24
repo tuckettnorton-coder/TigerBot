@@ -7,6 +7,7 @@ import {
   PermissionFlagsBits,
   OverwriteType,
 } from 'discord.js';
+import { regularClaimPanel } from './regularGiveawayClaims.js';
 import { TICKET_TYPES } from '../config/ticketTypes.js';
 import { isSpawnerPriceUpdatePanel } from '../config/spawnerPricePanel.js';
 import { buildTicketOpeningEmbed } from '../utils/ticket/openingPanel.js';
@@ -261,7 +262,7 @@ export async function createTicketChannel(options) {
   }
 }
 
-async function createTicketChannelUnlocked({ guild, user, typeId, answers = {}, panelFields = [] }) {
+async function createTicketChannelUnlocked({ guild, user, typeId, answers = {}, panelFields = [], autoClaim = false }) {
   const ticket = TICKET_TYPES[typeId];
   if (!ticket) throw new Error('Unknown ticket type.');
   if (typeId === 'clip_farm_request') {
@@ -351,7 +352,17 @@ async function createTicketChannelUnlocked({ guild, user, typeId, answers = {}, 
     content: welcomeText,
     allowedMentions: { users: [user.id, ...supportUsers], roles: allowedRoleIds },
   });
-  await channel.send({ embeds: [ticketEmbed], components: [ticketActionRow] });
+  const opening = await channel.send({ embeds: [ticketEmbed], components: [ticketActionRow] });
+  if (typeId === 'claim_giveaway' && !autoClaim) {
+    const verification = await regularClaimPanel(guild, user.id, channel.id, answers.ign);
+    // Keep the original ticket and its controls available even if verification fails.
+    try {
+      await opening.edit({ embeds: [ticketEmbed, verification], allowedMentions: { parse: [] } });
+    } catch (error) {
+      console.warn('Could not attach giveaway verification to ticket ' + channel.id, error);
+      await channel.send({ embeds: [verification], allowedMentions: { parse: [] } });
+    }
+  }
   // Persist the original creator separately from Discord permission overwrites.
   // Added staff/members can have ViewChannel permission too, so overwrites are
   // not a reliable source of the ticket owner after the ticket has been open.

@@ -16,6 +16,7 @@ const config={
  digging_services:{label:'Digging services',categoryName:'Building/Diging',pingRoles:[],accessRoles:[]},
 };
 const mocks={'discord.js':{EmbedBuilder:Embed,ButtonBuilder:Button,ActionRowBuilder:Row,ButtonStyle:{Danger:4,Secondary:2,Primary:1},ChannelType:{GuildText:0,GuildCategory:4},PermissionFlagsBits:{Administrator:8,ViewChannel:1024},OverwriteType:{Role:0,Member:1},ModalBuilder:class{},TextInputBuilder:class{},TextInputStyle:{},SlashCommandBuilder:Slash},'src/config/ticketTypes.js':{TICKET_TYPES:config},'src/services/tickets/ticketLifecycleLogger.js':{ticketLifecycleLogger:{async created(){}},TICKET_LIFECYCLE_REASON_PREFIX:''},'src/services/transcriptArchive.js':{createTranscriptToken(){},TranscriptArchive:class{}},'src/utils/database.js':{db},'src/services/sponsorService.js':{parseSponsorAmount(){throw Error('Unexpected sponsor input')},SponsorInputError:class extends Error{}}};
+mocks['src/services/regularGiveawayClaims.js'] = { regularClaimPanel() { throw Error('Unexpected giveaway claim'); } };
 const modules=new Map();
 function getModule(id) {
  if(modules.has(id)) return modules.get(id);

@@ -96,6 +96,10 @@ export async function manageGiveaway(client, guildId, id, action, count) {
     g.winnerIds = selectWinners(pool, count ?? g.winnerCount);
     g.ended = g.isEnded = true;
     g.endedAt ||= action === 'timer' ? g.endsAt : new Date().toISOString();
+    if (!g.autoGiveawayId) {
+      if (reroll) g.rerolledAt = new Date().toISOString();
+      g.regularClaimsTracked = true;
+    }
     openAutoClaimWindow(g);
     await saveGiveaway(client, guildId, g);
     const updated = message && await message.edit({

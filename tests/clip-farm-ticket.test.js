@@ -51,7 +51,7 @@ function fixture() {
           client: { user: bot },
           permissionsFor: () => new PermissionsBitField(0n),
           permissionOverwrites: { cache, async edit(...args) { edits.push(args); } },
-          async send(payload) { sent.push(payload); return { id: '666666666666666666' }; },
+          async send(payload) { sent.push(payload); return { id: '666666666666666666', async edit(update) { Object.assign(payload, update); } }; },
           messages: { async fetch() { return new Collection(); } },
         };
         channels.set(id, channel);
@@ -179,4 +179,41 @@ test('Clip Farm requires both complete answers and retains the three-ticket limi
   assert.ok(result.existing);
   assert.match(result.limitMessage, /3 open tickets/);
   assert.equal(f.created.length, 0);
+});
+
+test('regular claims keep the opening panel, reserve newest wins first and reject concurrent duplicates', async () => {
+  const { guild, sent } = fixture();
+  const draw = { guildId: guild.id, hostId: staff, winnerIds: [owner.id], channelId: media,
+    ended: true, endedAt: '2026-12-21T12:00:00Z', regularClaimsTracked: true };
+  let data = [
+    { ...draw, messageId: '100', prize: '50m' },
+    { ...draw, messageId: '101', prize: '200m', rerolledAt: '2026-12-23T12:00:00Z' },
+    { ...draw, messageId: '102', prize: 'Daily', autoGiveawayId: 'daily', endedAt: '2026-12-24T12:00:00Z' },
+  ];
+  guild.client = { db: { get: () => structuredClone(data), set(key, value) { data = structuredClone(value); return true; } } };
+  const submit = () => createTicketChannel({ guild, user: owner, typeId: 'claim_giveaway',
+    answers: { hosted_by: 'fake', win_amount: '999m', ign: 'TigerFX_', win_ss: 'yes' } });
+  const [first, second] = await Promise.all([submit(), submit(), submit()]);
+  const openings = sent.filter(m => m.components);
+  assert.equal(openings.length, 3);
+  const [latest, older, denied] = openings.map(m => m.embeds[1].toJSON());
+  assert.equal(latest.color, 0x23a55a);
+  assert.match(latest.description, /\/101\)/);
+  assert.equal(latest.fields[0].value, '200m');
+  assert.equal(latest.fields[1].value, '<@' + staff + '>');
+  assert.equal(latest.fields[2].value, '`TigerFX_`');
+  assert.match(latest.fields[3].value, new RegExp(String(Date.parse(data[1].rerolledAt) / 1000)));
+  assert.equal(older.fields[0].value, '50m');
+  assert.equal(denied.color, 0xed4245);
+  assert.match(denied.description, /already claimed/);
+  assert.equal(data[1].regularClaims[owner.id].ticketId, first.channel.id);
+  assert.equal(data[0].regularClaims[owner.id].ticketId, second.channel.id);
+  assert.equal(data[2].regularClaims, undefined);
+});
+
+test('automatic claim tickets bypass regular giveaway checks', async () => {
+  const { guild, sent } = fixture();
+  await createTicketChannel({ guild, user: owner, typeId: 'claim_giveaway', autoClaim: true,
+    answers: { hosted_by: 'Daily', win_amount: '1m', ign: 'Player', win_ss: 'yes' } });
+  assert.equal(sent.find(m => m.components).embeds.length, 1);
 });
