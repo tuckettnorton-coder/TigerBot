@@ -18,7 +18,7 @@ function setup() {
   const guild = { id: 'guild', client, members: { cache }, channels: { cache: new Map() } };
   const book = stats.book(guild);
   const message = (user, channelId, type = 'support', id = '1') => stats.message({
-    guild, id, channelId, createdTimestamp: Date.now(), author: { id: user }, member: cache.get(user),
+    guild, id, channelId, content: 'hello team ' + id, createdTimestamp: Date.now(), author: { id: user }, member: cache.get(user),
     channel: { id: channelId, type: 0, name: 'renamed-1234', topic: 'Ticket owner: ' + owner + ' | Ticket service: ' + type },
   });
   return { guild, stats, book, message, cache, client };
@@ -70,7 +70,7 @@ test('chat thresholds, absence, adjustments, archived peaks and team resets', as
   assert.equal((await book.report('builder')).users.get(a).score, 1);
 });
 
-test('voice checkpoints, date boundaries, zero voice points and no offline time', async () => {
+test('voice checkpoints, date boundaries, one point per day and no offline time', async () => {
   const { book, guild } = setup();
   const now = Date.now();
   await book.voice(a, ['staff'], now - 90000000);
@@ -80,7 +80,7 @@ test('voice checkpoints, date boundaries, zero voice points and no offline time'
   assert.equal((await restored.report('staff')).users.get(a).voice, 90000000);
   const u = summarize(book.events, 'staff', 1, now).users.get(a);
   assert.equal(u.voice, 86400000);
-  assert.equal(u.score, 0);
+  assert.equal(u.score, 1);
   await book.voice(a, ['staff'], now + 100);
   await book.voice(a, ['staff'], now + 200);
   await book.run(() => book.append({ kind: 'reset', at: now + 250, teams: ['staff'] }));
@@ -144,4 +144,52 @@ test('full journal page survives rotation and restart including deduplication an
   assert.equal(u.score, 11);
   assert.equal(u.peak, 11);
   assert.deepEqual(u.counts, { kick: 1 });
+});
+
+test('only two-word messages qualify, repeated text is ignored across channels', async () => {
+  const { stats, book, guild, cache } = setup();
+  let n = 0;
+  for (const content of ['wow', 'hello 🎉', '<@123> <:foo:123>', 'https://example.com test',
+    '123 456', 'hello there!', 'hello   THERE', 'good morning']) {
+    await stats.message({ content, guild, member: cache.get(a), author: { id: a },
+      channelId: chats[n % 2], id: String(++n), createdTimestamp: Date.now() });
+  }
+  assert.equal((await book.report('staff')).users.get(a).counts.message, 2);
+  assert.equal((await book.report('builder')).users.get(a).counts.message, 2);
+});
+
+test('voice credit adds across sessions, excludes old unmarked time and clips to team resets', () => {
+  const h = 3600000, teams = ['staff','builder'];
+  const voice = (x, y) => ({ start: x*h, at: y*h, scored: true, user: a, kind: 'voice', teams });
+  const events = [{ ...voice(0, 60), scored: false }, voice(60, 72), voice(73, 85),
+    { kind: 'reset', teams: ['staff'], at: 90*h }, voice(88, 113)];
+  const u = summarize(events, 'staff', 0, 113*h).users.get(a);
+  assert.equal(u.score, 0);
+  assert.equal(u.voice, 23*h);
+  const v = summarize(events, 'builder', 1, 113*h).users.get(a);
+  assert.equal(v.score, 2);
+  assert.equal(v.net, 1);
+  assert.equal(v.counts.voicePoints, 1);
+});
+
+test('AFK channel stops voice sessions on moves, role updates and startup', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { stats, book, guild, cache } = setup();
+  const client = new EventEmitter();
+  const state = { guild, member: cache.get(a), id: a, channelId: '1583202572586590420' };
+  guild.voiceStates = { cache: new Map([[a, state]]) };
+  client.guilds = { cache: new Map([[guild.id, guild]]) };
+  stats.install(client);
+  client.emit('clientReady');
+  await book.queue;
+  assert.equal(book.live.size, 0);
+  const active = { ...state, channelId: 'normal' };
+  client.emit('voiceStateUpdate', state, active);
+  await book.queue;
+  assert.equal(book.live.size, 1);
+  client.emit('voiceStateUpdate', active, state);
+  client.emit('guildMemberUpdate', null, { ...state.member, guild, voice: state });
+  await book.queue;
+  assert.equal(book.live.size, 0);
+  await stats.stop();
 });

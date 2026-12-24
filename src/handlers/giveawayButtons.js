@@ -1,3 +1,4 @@
+import { creditHost } from '../services/giveawayActions.js';
 import { MessageFlags, PermissionFlagsBits } from 'discord.js';
 import { successEmbed } from '../utils/embeds.js';
 import { logger } from '../utils/logger.js';
@@ -10,6 +11,7 @@ import {
 } from '../utils/giveaways.js';
 import { Mutex } from '../utils/mutex.js';
 import { 
+    giveawayStyle,
     selectWinners,
     isUserRateLimited,
     recordUserInteraction,
@@ -66,6 +68,8 @@ async function recoverMissingAutoGiveaway(client, guildId, message) {
         channelId: message.channelId,
         messageId: message.id,
         prize: auto.prize,
+        hostId: auto.hostId || client.user.id,
+        style: await giveawayStyle(client, guildId),
         description: auto.description,
         winnerCount: auto.winnerCount,
         participants: [],
@@ -79,6 +83,7 @@ async function recoverMissingAutoGiveaway(client, guildId, message) {
     };
 
     await saveGiveaway(client, guildId, recovered);
+    await creditHost(client, recovered);
     logger.warn(`Recovered missing automatic giveaway record for message ${message.id} from its scheduled-run marker.`);
     return recovered;
 }
@@ -129,18 +134,20 @@ export const giveawayJoinHandler = {
                 const userId = interaction.user.id;
 
                 if (participants.includes(userId)) {
-                    return replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'You have already entered this giveaway! 🎉' });
+                    return interaction.editReply({
+                        content: 'You are already entered.',
+                        components: [{ type: 1, components: [{ type: 2, style: 4, label: 'Leave Giveaway', custom_id: 'gw:leave:' + giveaway.messageId }] }],
+                    });
                 }
 
-                participants.push(userId);
-                giveaway.participants = participants;
+                giveaway = { ...giveaway, participants: [...participants, userId] };
 
                 await saveGiveaway(client, interaction.guildId, giveaway);
 
                 logger.debug(`User ${interaction.user.tag} joined giveaway ${interaction.message.id}`);
 
                 const updatedEmbed = createGiveawayEmbed(giveaway, 'active');
-                const updatedRow = createGiveawayButtons(false);
+                const updatedRow = createGiveawayButtons(false, giveaway);
 
                 // Confirm the saved entry before updating the public giveaway message.
                 // If Discord rejects the public message edit, the user must not see a
@@ -149,7 +156,7 @@ export const giveawayJoinHandler = {
                     embeds: [
                         successEmbed(
                             'Success! You have entered the giveaway! 🎉',
-                            `Good luck! There are now ${participants.length} entry/entries.`
+                            'Good luck! Press the entry button again if you want to leave.'
                         )
                     ]
                 });
@@ -451,19 +458,15 @@ export const giveawayViewHandler = {
                 return replyUserError(interaction, { type: ErrorTypes.UNKNOWN, message: 'This giveaway has not ended yet, so winners are not available.' });
             }
 
-            const winnerIds = Array.isArray(giveaway.winnerIds) ? giveaway.winnerIds : [];
-            const winnerMentions = winnerIds.length > 0
-                ? winnerIds.map(id => `<@${id}>`).join(', ')
-                : 'No valid winners were selected for this giveaway.';
-
+            const summary = {
+                giveaway: { id: giveaway.messageId, prize: giveaway.prize, host: giveaway.hostId, end: giveaway.endedAt },
+                winners: giveaway.winnerIds, entries: giveaway.participants,
+            };
             await interaction.reply({
-                embeds: [
-                    successEmbed(
-                        `Winners for ${giveaway.prize || 'this giveaway'} 🎉`,
-                        winnerMentions
-                    )
-                ],
-                flags: MessageFlags.Ephemeral
+                embeds: [createGiveawayEmbed(giveaway, 'ended')],
+                files: interaction.appPermissions?.has(PermissionFlagsBits.AttachFiles) === false ? [] :
+                    [{ name: 'giveaway_summary.json', attachment: Buffer.from(JSON.stringify(summary, null, 2)) }],
+                flags: MessageFlags.Ephemeral,
             });
         } catch (error) {
             logger.error('Error in giveaway view handler:', error);

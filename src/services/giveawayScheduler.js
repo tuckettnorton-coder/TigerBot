@@ -1,6 +1,6 @@
 import { getGuildGiveaways, saveGiveaway, getAutoGiveaways, saveAutoGiveaway } from '../utils/giveaways.js';
-import { createGiveawayEmbed, createGiveawayButtons, selectWinners, createGiveawayWinnerAnnouncement } from './giveawayService.js';
-import { openAutoClaimWindow } from './autoGiveawayClaims.js';
+import { createGiveawayEmbed, createGiveawayButtons, giveawayStyle } from './giveawayService.js';
+import { creditHost, manageGiveaway } from './giveawayActions.js';
 import { logger } from '../utils/logger.js';
 import { Mutex } from '../utils/mutex.js';
 
@@ -145,41 +145,6 @@ function makeInvisibleRunMarker(runKey) {
   return '\u2063' + bits.replace(/0/g, '\u200B').replace(/1/g, '\u200C') + '\u2063';
 }
 
-async function endGiveaway(client, guildId, giveawaySnapshot) {
-  const messageId = String(giveawaySnapshot?.messageId || '');
-  if (!messageId) return;
-
-  // Entry clicks and ending must use the same message lock. Re-read the latest
-  // saved record inside the lock so an entry arriving at the deadline is not
-  // overwritten by a stale scheduler snapshot.
-  return Mutex.runExclusive(`giveaway:${messageId}`, async () => {
-    const latest = await getGuildGiveaways(client, guildId);
-    const giveaway = latest.find(item => String(item.messageId) === messageId);
-    if (!giveaway || giveaway.ended || giveaway.isEnded || new Date(giveaway.endsAt).getTime() > Date.now()) {
-      return;
-    }
-
-    giveaway.ended = true;
-    giveaway.isEnded = true;
-    giveaway.endedAt = new Date().toISOString();
-    giveaway.winnerIds = selectWinners(giveaway.participants || [], giveaway.winnerCount);
-
-    openAutoClaimWindow(giveaway);
-
-    // Persist the ended state before sending the result announcement.
-    await saveGiveaway(client, guildId, giveaway);
-
-    const channel = await client.channels.fetch(giveaway.channelId).catch(() => null);
-    const message = channel ? await channel.messages.fetch(messageId).catch(() => null) : null;
-    if (message) await message.edit({
-      content: 'GIVEAWAY ENDED',
-      embeds: [createGiveawayEmbed(giveaway, 'ended', giveaway.winnerIds)],
-      components: [createGiveawayButtons(true)]
-    }).catch(() => null);
-    if (channel) await channel.send(createGiveawayWinnerAnnouncement(giveaway)).catch(error => logger.warn('Could not send giveaway winner announcement:', error));
-  });
-}
-
 async function findRunMessage(channel, client, marker) {
   // A pending scheduled run is normally only seconds old. Scan enough history to
   // recover one even if the host was offline for a while.
@@ -219,7 +184,9 @@ async function startAutoGiveaway(client, auto, scheduledAt) {
   // If this giveaway was already saved, do not reconstruct it during recovery:
   // participants may have entered since it was posted.
   const priorGiveaways = await getGuildGiveaways(client, auto.guildId);
-  if (priorGiveaways.some(existing => existing.id === giveawayId && existing.messageId)) {
+  const prior = priorGiveaways.find(existing => existing.id === giveawayId && existing.messageId);
+  if (prior) {
+    await creditHost(client, prior);
     return true;
   }
 
@@ -229,6 +196,8 @@ async function startAutoGiveaway(client, auto, scheduledAt) {
   const startedAtMs = message?.createdTimestamp || Date.now();
   const giveaway = {
     id: giveawayId,
+    hostId: auto.hostId || client.user.id,
+    style: await giveawayStyle(client, auto.guildId),
     guildId: auto.guildId,
     channelId: auto.channelId,
     messageId: message?.id || null,
@@ -249,7 +218,7 @@ async function startAutoGiveaway(client, auto, scheduledAt) {
       content: `<@&1580430659581775882>\n${marker}`,
       allowedMentions: { roles: ['1580430659581775882'] },
       embeds: [createGiveawayEmbed(giveaway)],
-      components: [createGiveawayButtons(false)]
+      components: [createGiveawayButtons(false, giveaway)]
     });
     giveaway.messageId = message.id;
     giveaway.startedAt = new Date(message.createdTimestamp || Date.now()).toISOString();
@@ -259,6 +228,7 @@ async function startAutoGiveaway(client, auto, scheduledAt) {
   // Upsert by deterministic giveaway ID; this also recovers a posted message
   // when the earlier database request failed after Discord accepted the send.
   await saveGiveaway(client, auto.guildId, giveaway);
+  await creditHost(client, giveaway);
   return true;
 }
 
@@ -277,7 +247,11 @@ export async function processGiveawaySchedules(client) {
           const giveaways = await getGuildGiveaways(client, guild.id);
           for (const giveaway of giveaways) {
             if (!giveaway.ended && new Date(giveaway.endsAt).getTime() <= Date.now()) {
-              await endGiveaway(client, guild.id, giveaway);
+              try {
+                await manageGiveaway(client, guild.id, giveaway.messageId, 'timer');
+              } catch (error) {
+                logger.warn('Could not end giveaway ' + giveaway.messageId + ', will retry:', error);
+              }
             }
           }
 

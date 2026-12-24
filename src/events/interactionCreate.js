@@ -1,3 +1,4 @@
+import { giveawayComponent } from '../services/giveawayCommands.js';
 import { navigate } from '../services/teamStatsPanel.js';
 import { Events, MessageFlags } from 'discord.js';
 import { logger } from '../utils/logger.js';
@@ -67,6 +68,10 @@ export default {
 
     return runWithTraceContext(interactionTraceContext, async () => {
       try {
+        if (interaction.customId?.startsWith('gw:')) {
+          await giveawayComponent(interaction);
+          return;
+        }
         if (interaction.customId?.startsWith('team:')) {
           await navigate(interaction);
           return;
@@ -87,7 +92,8 @@ export default {
           return;
         }
 
-        if (interaction.isChatInputCommand()) {
+        const rerollMenu = interaction.isMessageContextMenuCommand?.() && interaction.commandName === 'Reroll Giveaway';
+        if (interaction.isChatInputCommand() || rerollMenu) {
           try {
             logger.info(`Command executed: /${interaction.commandName} by ${interaction.user.tag}`, {
               event: 'interaction.command.received',
@@ -170,7 +176,7 @@ export default {
             let guildConfig = null;
             if (interaction.guild) {
               guildConfig = await getGuildConfig(client, interaction.guild.id, interactionTraceContext);
-              const accessKey = resolveSlashAccessKey(interaction);
+              const accessKey = rerollMenu ? 'greroll' : resolveSlashAccessKey(interaction);
               if (!(await isCommandEnabled(client, interaction.guild.id, accessKey, command.category))) {
                 throw createError(
                   `Command ${accessKey} is disabled in this guild`,

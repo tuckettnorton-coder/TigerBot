@@ -131,6 +131,13 @@ export async function loadCommands(client) {
                 client.commands.set(primaryCommandName, command);
             }
             
+            for (const extra of commandModule.globalCommands || []) {
+                const name = extra.data.name;
+                if (uniqueCommandNames.has(name) || REMOVED_COMMAND_NAMES.has(name)) continue;
+                uniqueCommandNames.add(name);
+                client.commands.set(name, { ...extra, category, global: true });
+            }
+
             const subcommands = getSubcommandInfo(command.data.toJSON());
             logger.info(`Loaded command: ${primaryCommandName} from ${normalizedPath} (category: ${category})`);
             
@@ -268,14 +275,12 @@ async function registerGlobalCommands(client, clientId, commands, totalSubcomman
 
     logger.info(`Preparing to register ${totalSubcommands + commands.length} commands globally`);
     validateCommands(commands);
-    const commandsToRegister = prepareCommandsForRegistration(commands);
-
-    if (botConfig.commands?.deleteCommands) {
-        await client.rest.put(`/applications/${clientId}/commands`, { body: [] });
-    }
-
-    await client.rest.put(`/applications/${clientId}/commands`, { body: [] });
-    logger.info('Cleared global commands to prevent duplicate slash commands');
+    // Discord has independent guild and global quotas. Keep all original
+    // guild commands and register the giveaway family once across servers.
+    const globalNames = new Set(commands.filter(c => client.commands.get(c.name)?.global).map(c => c.name));
+    const globalCommands = commands.filter(c => globalNames.has(c.name));
+    const commandsToRegister = prepareCommandsForRegistration(commands.filter(c => !globalNames.has(c.name)));
+    await client.rest.put(`/applications/${clientId}/commands`, { body: globalCommands });
 
     for (const guild of client.guilds.cache.values()) {
         try {

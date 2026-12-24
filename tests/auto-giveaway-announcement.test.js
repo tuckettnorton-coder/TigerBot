@@ -15,7 +15,7 @@ test('automatic winner announcement carries one green button per winner linked t
     'auto_giveaway_claim:123:789:1700000000000',
   ]);
   assert.ok(buttons.every(button => button.style === 3));
-  assert.deepEqual(createGiveawayButtons(true).toJSON().components.map(button => button.custom_id), ['giveaway_reroll', 'giveaway_view']);
+  assert.deepEqual(createGiveawayButtons(true).toJSON().components.map(button => button.custom_id), ['giveaway_view']);
 });
 
 test('manual or winnerless announcements have no claim buttons', () => {

@@ -55,7 +55,7 @@ export default {
       if (repeatMs < durationMs) return interaction.reply({content:'Repeat must be at least as long as the giveaway duration.', flags:MessageFlags.Ephemeral});
       const channel = interaction.options.getChannel('channel') || interaction.channel;
       const prize = interaction.options.getString('prize').trim();
-      const description = interaction.options.getString('description') || 'Click **Enter Giveaway** below to enter!';
+      const description = interaction.options.getString('description') || '';
       const winnerCount = interaction.options.getInteger('winners');
 
       // Serialize schedule creation per server and re-read storage while holding
@@ -80,6 +80,7 @@ export default {
         const auto = {
           id: 'auto-' + now + '-' + Math.random().toString(36).slice(2, 7),
           guildId,
+          hostId: interaction.user.id,
           channelId: channel.id,
           prize,
           description,

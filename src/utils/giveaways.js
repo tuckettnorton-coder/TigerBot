@@ -48,7 +48,7 @@ export async function saveGiveaway(client, guildId, giveaway) {
     // read-modify-write operations so two button clicks or scheduler updates
     // cannot overwrite each other's giveaway records.
     return await Mutex.runExclusive(`giveaway-store:${guildId}`, async () => {
-      const giveaways = await getGuildGiveaways(client, guildId);
+      const giveaways = [...await getGuildGiveaways(client, guildId)];
       let index = giveaway.id
         ? giveaways.findIndex(existing => existing.id === giveaway.id)
         : -1;

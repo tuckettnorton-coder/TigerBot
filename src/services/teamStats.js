@@ -7,6 +7,18 @@ import { inferTicketMetadata } from './tickets/ticketLifecycleLogger.js';
 const compress = promisify(gzip);
 const expand = promisify(gunzip);
 
+export const afkChannel = '1583202572586590420';
+const day = 86400000;
+
+// Mentions, custom emoji, links and punctuation aren't words. Keep the
+// normalized text only in a short-lived cache, never in the activity log.
+export function chatWords(content) {
+  const words = String(content || '').normalize('NFKC').toLowerCase()
+    .replace(/(?:https?:\/\/|www\.|discord\.gg\/)\S+|<[^>]*>|@(?:everyone|here)\b/gu, ' ')
+    .split(/\s+/u).map(word => word.replace(/[^\p{L}\p{N}]/gu, '')).filter(Boolean);
+  return words.length >= 2 && words.some(w => /\p{L}/u.test(w)) ? words.join(' ') : '';
+}
+
 export const roles = { staff: '1513634231480483991', builder: '1584402962455724052' };
 export const chats = ['1504946935197597878', '1526319312078372974'];
 export const teamsOf = member => Object.keys(roles).filter(team =>
@@ -14,7 +26,7 @@ export const teamsOf = member => Object.keys(roles).filter(team =>
 const boardFor = type => type === 'building_services' ? 'builder' : 'staff';
 const shared = new Set(['message', 'absence', 'voice']);
 const points = new Set(['first','rename','request','close','warn','timeout','kick','ban','banRequest',
-  'give','remove','tempgive','tempremove']);
+  'give','remove','tempgive','tempremove','giveaway']);
 
 // Replaying the journal preserves historical peaks and awards chat points on
 // the actual 100th message even when a date filter cuts through a block.
@@ -28,13 +40,25 @@ export function summarize(events, team, days = 0, now = Date.now()) {
     if (e.kind === 'reset') {
       reset = e.at;
       since = Math.max(reset, since);
-      for (const u of users.values()) Object.assign(u, { score: 0, progress: 0, net: 0, counts: {}, voice: 0 });
+      for (const u of users.values()) Object.assign(u, { score: 0, progress: 0, voiceMs: 0, net: 0, counts: {}, voice: 0 });
       continue;
     }
-    const u = users.get(e.user) || { score: 0, progress: 0, peak: 0, removed: 0, net: 0, counts: {}, voice: 0 };
+    const u = users.get(e.user) || { score: 0, progress: 0, voiceMs: 0, peak: 0, removed: 0, net: 0, counts: {}, voice: 0 };
     users.set(e.user, u);
     if (e.kind === 'voice') {
-      u.voice += Math.max(0, Math.min(now, e.at) - Math.max(since, e.start));
+      const end = Math.min(now, e.at);
+      const start = Math.max(reset, e.start);
+      u.voice += Math.max(0, end - Math.max(since, start));
+      // Older records included AFK time. Keep them visible without retroactive awards.
+      if (!e.scored) continue;
+      const before = u.voiceMs;
+      u.voiceMs += Math.max(0, end - start);
+      const earned = Math.floor(u.voiceMs / day);
+      const inRange = earned - Math.floor((before + Math.max(0, Math.min(end, since - 1) - start)) / day);
+      u.score += earned - Math.floor(before / day);
+      u.peak = Math.max(u.peak, u.score);
+      u.net += inRange;
+      u.counts.voicePoints = (u.counts.voicePoints || 0) + inRange;
       continue;
     }
     let delta = Number(points.has(e.kind));
@@ -125,6 +149,8 @@ export class Journal {
   adjust(e) {
     return this.run(async () => {
       if (this.ids.has(e.id)) return false;
+      const live = this.live.get(e.user);
+      if (live) await this.checkpoint(e.user, live.teams, Date.now());
       if (e.kind === 'deduct') {
         const balance = summarize(this.events, e.teams[0]).users.get(e.user)?.score || 0;
         if (!Number.isSafeInteger(e.amount) || e.amount < 1 || e.amount > balance) return false;
@@ -134,22 +160,24 @@ export class Journal {
   }
 
   voice(user, teams, at = Date.now()) {
-    return this.run(async () => {
-      const old = this.live.get(user);
-      if (old && at > old.start) {
-        // Extend the last checkpoint in place to avoid a row per minute.
-        const prior = this.head.rows.findLast(e => e.kind === 'reset' || (e.kind === 'voice' && e.user === user));
-        if (prior?.kind === 'voice' && prior.at === old.start && prior.teams.join() === old.teams.join()) {
-          const next = { ...prior, at };
-          const head = { ...this.head, rows: this.head.rows.map(e => e === prior ? next : e) };
-          await this.save(this.key, head);
-          this.events[this.events.lastIndexOf(prior)] = next;
-          this.head = head;
-        } else await this.append({ ...old, at });
-      }
-      if (teams.length) this.live.set(user, { user, teams, kind: 'voice', start: at });
-      else this.live.delete(user);
-    });
+    return this.run(() => this.checkpoint(user, teams, at));
+  }
+
+  async checkpoint(user, teams, at) {
+    const old = this.live.get(user);
+    if (old && at > old.start) {
+      // Extend the last checkpoint in place to avoid a row per minute.
+      const prior = this.head.rows.findLast(e => e.kind === 'reset' || (['voice', 'deduct'].includes(e.kind) && e.user === user));
+      if (prior?.scored && prior.at === old.start && prior.teams.join() === old.teams.join()) {
+        const next = { ...prior, at };
+        const head = { ...this.head, rows: this.head.rows.map(e => e === prior ? next : e) };
+        await this.save(this.key, head);
+        this.events[this.events.lastIndexOf(prior)] = next;
+        this.head = head;
+      } else await this.append({ ...old, at });
+    }
+    if (teams.length) this.live.set(user, { user, teams, kind: 'voice', scored: true, start: at });
+    else this.live.delete(user);
   }
 
   report(team, days) {
@@ -161,7 +189,7 @@ export class Journal {
 }
 
 export class TeamStats {
-  constructor() { this.books = new Map(); }
+  constructor() { this.books = new Map(); this.recent = new Map(); }
   book(guild) {
     if (!this.books.has(guild.id)) this.books.set(guild.id, new Journal(guild));
     return this.books.get(guild.id);
@@ -186,6 +214,16 @@ export class TeamStats {
     const teams = teamsOf(m.member);
     if (!teams.length) return;
     if (chats.includes(m.channelId)) {
+      const words = chatWords(m.content);
+      if (!words) return;
+      const now = Date.now();
+      for (const [key, until] of this.recent) {
+        if (until > now) break;
+        this.recent.delete(key);
+      }
+      const key = m.guild.id + ':' + m.author.id + ':' + words;
+      if (this.recent.has(key)) return;
+      this.recent.set(key, now + 60000);
       const book = this.book(m.guild);
       const event = { id: m.id, at: m.createdTimestamp, teams, user: m.author.id, kind: 'message', channel: m.channelId };
       return book.run(() => book.append(event));
@@ -216,16 +254,16 @@ export class TeamStats {
     };
     client.on('messageCreate', m => guard(this.message(m)));
     client.on('voiceStateUpdate', (old, state) => {
-      if (old.channelId !== state.channelId) sync(state.guild, state.id, state.channelId && state.member);
+      if (old.channelId !== state.channelId) sync(state.guild, state.id, state.channelId && state.channelId !== afkChannel && state.member);
     });
     client.on('guildMemberUpdate', (_, member) => {
-      if (member.voice.channelId) sync(member.guild, member.id, member);
+      if (member.voice.channelId) sync(member.guild, member.id, member.voice.channelId !== afkChannel && member);
     });
     client.on('guildMemberRemove', member => sync(member.guild, member.id, null));
     const scan = () => {
       for (const guild of client.guilds.cache.values()) {
         const states = guild.voiceStates.cache;
-        for (const state of states.values()) if (state.channelId) sync(guild, state.id, state.member);
+        for (const state of states.values()) if (state.channelId) sync(guild, state.id, state.channelId !== afkChannel && state.member);
         for (const user of this.books.get(guild.id)?.live.keys() || []) {
           if (!states.get(user)?.channelId) sync(guild, user, null);
         }

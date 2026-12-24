@@ -101,8 +101,8 @@ async function render(i, team, days = 0, page = 0, user = '') {
         field('Moderation', lines({ warn: 'Warnings', timeout: 'Timeouts', kick: 'Kicks', ban: 'Bans', banRequest: 'Ban requests' })),
         field('Roles', lines({ give: 'Given', remove: 'Removed', tempgive: 'Temp given', tempremove: 'Temp removed' })),
       ] : []),
-      field('Chat', [...lines({ message: 'Messages', chatPoints: 'Points' }), ...chats.map(ch => '<#' + ch + '>  ' + (c[ch] || 0))]),
-      field('Activity', ['Voice  **' + Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm**', ...lines({ absence: 'Absences', deduct: 'Points removed' })]),
+      field('Chat', [...lines({ message: 'Qualifying messages', chatPoints: 'Points' }), ...chats.map(ch => '<#' + ch + '>  ' + (c[ch] || 0))]),
+      field('Activity', ['Voice  **' + Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm**', ...lines({ voicePoints: 'Voice points', ...(team === 'staff' ? { giveaway: 'Giveaways hosted' } : {}), absence: 'Absences', deduct: 'Points removed' })]),
       field('Overall', ['Current  **' + (u?.score || 0) + '**', 'Best ever  **' + (u?.peak || 0) + '**', 'Removed ever  **' + (u?.removed || 0) + '**']),
     ];
   }
