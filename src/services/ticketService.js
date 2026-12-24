@@ -86,6 +86,7 @@ export function getTicketFromChannel(channel) {
     TICKET_TYPES[explicitType] ? explicitType :
     originalName.startsWith('building-') ? 'building_services' :
     originalName.startsWith('digging-') ? 'digging_services' :
+    originalName.startsWith('clip-farm-') ? 'clip_farm_request' :
     (originalName.startsWith('regear-') || originalName.startsWith('shulker-')) ? 'shulker_service' :
     null;
   const typeByCategoryId = Object.entries(TICKET_TYPES).find(([, definition]) => definition.categoryId === channel.parentId)?.[0];
@@ -201,6 +202,7 @@ function ticketName(user, code, ticket, answers = {}) {
   if (ticket?.label === 'Buy a Custom Bot') return `custom-bot-${code}`;
   if (ticket?.label === 'Regear Service') return `regear-${code}`;
   if (ticket?.label === 'Middleman service') return `mm-${code}`;
+  if (ticket?.label === 'Clip Farm Request') return `clip-farm-${code}`;
   if (ticket?.label === 'Sponsor a giveaway') {
     const amount = cleanChannelPart(answers.sponsor_amount || 'amount');
     return `sponsor-${amount}-${code}`.slice(0, 100);
@@ -262,6 +264,15 @@ export async function createTicketChannel(options) {
 async function createTicketChannelUnlocked({ guild, user, typeId, answers = {}, panelFields = [] }) {
   const ticket = TICKET_TYPES[typeId];
   if (!ticket) throw new Error('Unknown ticket type.');
+  if (typeId === 'clip_farm_request') {
+    // Preserve both answers in the opening embed; reject empty or oversized input.
+    for (const field of ticket.form) {
+      const value = String(answers[field.id] ?? '').trim();
+      if (!value || value.length > field.maxLength) {
+        throw new Error(`Please answer "${field.label}" (1–${field.maxLength} characters).`);
+      }
+    }
+  }
   if (typeId === 'sponsor_giveaway') {
     const minimum = 25_000_000n;
     const message = 'Sponsor giveaways require a valid amount of at least **25M (25,000,000)**. Please enter 25M or more.';

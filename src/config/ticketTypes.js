@@ -1,4 +1,5 @@
 export const BUILDER_TICKET_STAFF_ROLE_ID = '1584402962455724052';
+export const MEDIA_MOD_TICKET_STAFF_ROLE_ID = '1585461267785846784';
 
 // Staff ranks allowed in both spawner-trade and middleman tickets.
 export const MARKET_TICKET_STAFF_ROLE_IDS = Object.freeze([
@@ -91,6 +92,20 @@ export const TICKET_TYPES = {
   advertisement: {
     label:'Advertisement',emoji:'💰',description:'Click this for Paid Advertisement services',categoryName:'Advertisement',pingRoles: ['1513634231480483991'], accessRoles: ['1505252058591138004', '1536860897509900389', 'Mod'],welcomeMessage: '{user} Welcome a ||<@&1513634231480483991>|| will get to you shortly.',
     form:[],
+  },
+  clip_farm_request: {
+    label: 'Clip Farm Request',
+    emoji: '🎬',
+    description: 'Request a clip farm and share your idea.',
+    categoryName: 'Clip Farm Request',
+    categoryId: '1585473967114948648',
+    pingRoles: [MEDIA_MOD_TICKET_STAFF_ROLE_ID],
+    accessRoles: ['1513634231480483991'],
+    welcomeMessage: `{user} Welcome a ||<@&${MEDIA_MOD_TICKET_STAFF_ROLE_ID}>|| will get to you shortly.`,
+    form: [
+      { id: 'idea', label: "What's your idea?", required: true, style: 'paragraph', placeholder: 'Describe your clip farm idea', maxLength: 1024 },
+      { id: 'ign', label: "What's your IGN?", required: true, placeholder: 'Your Minecraft username', maxLength: 64 },
+    ],
   },
   sponsor_giveaway: { label:'Sponsor a giveaway',emoji:'😽',description:'Sponsor a giveaway (minimum 25M)',categoryName:'Sponsor a giveaway',pingRoles: ['1513634231480483991'], accessRoles: ['1505252058591138004'],welcomeMessage: '{user} Welcome a ||<@&1513634231480483991>|| will get to you shortly.',form:[{id:'sponsor_amount',label:'Sponsor amount (minimum 25M)',required:true,placeholder:'e.g. 25M, 50M, 1B'}] },
 };

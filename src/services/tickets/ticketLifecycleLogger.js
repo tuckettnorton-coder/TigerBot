@@ -16,6 +16,7 @@ function typeFromOriginalName(name) {
     ['regear-', 'shulker_service'], ['shulker-', 'shulker_service'],
     ['bot-support-', 'bot_support'], ['custom-bot-', 'custom_bot'],
     ['support-', 'support'], ['mm-', 'middleman'], ['sponsor-', 'sponsor_giveaway'],
+    ['clip-farm-', 'clip_farm_request'],
   ].find(([prefix]) => String(name || '').startsWith(prefix))?.[1];
 }
 

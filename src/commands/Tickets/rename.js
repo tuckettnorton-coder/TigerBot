@@ -8,7 +8,7 @@ export function canRenameTicket(member, channel, ticket) {
   const isAdmin = member.permissions?.has(PermissionFlagsBits.Administrator);
   const canManageChannels = channel.permissionsFor(member)?.has(PermissionFlagsBits.ManageChannels);
   const definition = TICKET_TYPES[ticket.typeId];
-  if (definition?.pingOnlyRoles?.includes('1513634231480483991')) {
+  if (ticket.typeId === 'clip_farm_request' || definition?.pingOnlyRoles?.includes('1513634231480483991')) {
     return Boolean(isAdmin || canManageChannels || isStaffForTicket(member, definition));
   }
   const isStaffRole = member.roles?.cache?.has('1513634231480483991');

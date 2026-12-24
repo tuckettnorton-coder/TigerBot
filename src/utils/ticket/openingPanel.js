@@ -3,6 +3,7 @@ export const TICKET_PANEL_COLOR = 0xF5C542;
 
 const SHORT_LABELS = {
   ign: 'IGN',
+  idea: 'Clip Farm Idea',
   buy_or_sell: 'Trade',
   amount: 'Quantity',
   spawner_type: 'Spawner',
