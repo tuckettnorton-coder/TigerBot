@@ -35,19 +35,28 @@ export function summarize(events, team, days = 0, now = Date.now()) {
   let since = now - days * 86400000;
   if (!days) since = 0;
   let reset = 0;
+  const personalResets = new Map();
   for (const e of events) {
     if (!e.teams.includes(team)) continue;
     if (e.kind === 'reset') {
-      reset = e.at;
-      since = Math.max(reset, since);
-      for (const u of users.values()) Object.assign(u, { score: 0, progress: 0, voiceMs: 0, net: 0, counts: {}, voice: 0 });
+      const cleared = { score: 0, progress: 0, voiceMs: 0, net: 0, voice: 0 };
+      if (e.user) {
+        personalResets.set(e.user, e.at);
+        const member = users.get(e.user);
+        if (member) Object.assign(member, cleared, { counts: {} });
+      } else {
+        reset = e.at;
+        personalResets.clear();
+        since = Math.max(reset, since);
+        for (const u of users.values()) Object.assign(u, cleared, { counts: {} });
+      }
       continue;
     }
     const u = users.get(e.user) || { score: 0, progress: 0, voiceMs: 0, peak: 0, removed: 0, net: 0, counts: {}, voice: 0 };
     users.set(e.user, u);
     if (e.kind === 'voice') {
       const end = Math.min(now, e.at);
-      const start = Math.max(reset, e.start);
+      const start = Math.max(reset, personalResets.get(e.user) || 0, e.start);
       u.voice += Math.max(0, end - Math.max(since, start));
       // Older records included AFK time. Keep them visible without retroactive awards.
       if (!e.scored) continue;

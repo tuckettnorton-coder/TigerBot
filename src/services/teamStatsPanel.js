@@ -38,11 +38,6 @@ export async function updateRosters(guild, changedId, changedTeams) {
 const privateReply = (i, content) => i.reply({ content, flags: MessageFlags.Ephemeral });
 const done = content => ({ content, embeds: [], components: [], allowedMentions: { parse: [] } });
 
-export function statsOption(sub) {
-  return sub.setName('stats').setDescription('View team rankings and individual activity privately')
-    .addBooleanOption(o => o.setName('reset').setDescription('Start a new scoring period for this team (admins only)'));
-}
-
 export function removeOption(sub) {
   return sub.setName('remove').setDescription('Deduct team points (admins only)')
     .addUserOption(o => o.setName('user').setDescription('Member').setRequired(true))
@@ -65,15 +60,37 @@ export async function deduct(i) {
     : 'No change. Check the current balance and enter an amount up to that balance.'));
 }
 
+async function membershipError(guild, team, target) {
+  if (!target) return;
+  try {
+    const member = await guild.members.fetch({ user: target, force: true });
+    if (teamsOf(member).includes(team)) return;
+  } catch (error) {
+    if (error.code !== 10007) return 'Could not verify team membership. No stats changed.';
+  }
+  return "Oops! This person isn't on the " + names[team] + ' Team.';
+}
+
+export async function requestReset(i) {
+  if (!i.guild || !admin(i)) return privateReply(i, 'Only administrators can reset points.');
+  const team = i.options.getString('team', true);
+  if (!Object.hasOwn(roles, team)) return privateReply(i, 'Select Staff or Builder.');
+  const target = i.options.getUser('user')?.id;
+  await i.deferReply({ flags: MessageFlags.Ephemeral });
+  const error = await membershipError(i.guild, team, target);
+  if (error) return i.editReply(done(error));
+  const prefix = ['team', i.user.id, team, 0, 0, i.id].join(':');
+  const scope = target ? '<@' + target + '> only' : 'the entire team, including former members';
+  return i.editReply({
+    content: 'Reset **' + names[team] + '** scores and activity for ' + scope + '? Peaks and deduction history are kept.',
+    allowedMentions: { parse: [] },
+    components: [row(button(prefix + ':reset:' + (target || 'all'), 'Confirm reset', false, 4),
+      button(prefix + ':dismiss', 'Cancel'))],
+  });
+}
+
 export async function openStats(i, team) {
   if (!i.guild || !canView(i, team)) return privateReply(i, 'Only Staff Team, Build Team and administrators can view team stats.');
-  if (i.options.getBoolean('reset')) {
-    if (!admin(i)) return privateReply(i, 'Only administrators can reset points.');
-    const prefix = ['team', i.user.id, team, 0, 0, i.id].join(':');
-    return i.reply({ flags: MessageFlags.Ephemeral,
-      content: 'Reset **' + names[team] + '** scores and activity for everyone? Peaks, deductions and archived records are kept.',
-      components: [row(button(prefix + ':reset', 'Confirm reset', false, 4), button(prefix + ':dismiss', 'Cancel'))] });
-  }
   await i.deferReply({ flags: MessageFlags.Ephemeral });
   // Offline members with no activity belong in the rankings too.
   if (i.guild.members.cache.size < i.guild.memberCount) await i.guild.members.fetch().catch(() => {});
@@ -81,7 +98,7 @@ export async function openStats(i, team) {
 }
 
 export async function navigate(i) {
-  const [, owner, team, days, page, user, action] = i.customId.split(':');
+  const [, owner, team, days, page, user, action, scope] = i.customId.split(':');
   if (owner !== i.user.id || !canView(i, team)) return privateReply(i, 'This panel is private.');
   if (action === 'reset' && !admin(i)) return privateReply(i, 'Only administrators can reset points.');
   await i.deferUpdate();
@@ -90,10 +107,14 @@ export async function navigate(i) {
     return i.deleteReply();
   }
   if (action === 'reset') {
+    const target = scope === 'all' ? null : scope;
+    if (target !== null && !/^\d{1,20}$/.test(target)) return i.editReply(done('Please run /statsreset again.'));
+    const error = await membershipError(i.guild, team, target);
+    if (error) return i.editReply(done(error));
     const ok = await i.client.teamStats.book(i.guild).adjust({
-      kind: 'reset', teams: [team], actor: owner, id: 'reset:' + user,
+      kind: 'reset', user: target, teams: [team], actor: owner, id: 'reset:' + user,
     });
-    return i.editReply(done(ok ? names[team] + ' scores reset. History retained.' : 'Already reset.'));
+    return i.editReply(done(ok ? names[team] + ' scores reset' + (target ? ' for <@' + target + '>' : '') + '. History retained.' : 'Already reset.'));
   }
   return render(i, team, action === 'period' ? Number(i.values[0]) : Number(days),
     action === 'period' ? 0 : Number(page) + (action === 'next') - (action === 'prev'),

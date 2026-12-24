@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TeamStats, chats, roles, summarize } from '../src/services/teamStats.js';
-import { openStats, navigate, deduct } from '../src/services/teamStatsPanel.js';
+import { openStats, navigate, deduct, requestReset } from '../src/services/teamStatsPanel.js';
 import { moderatorAuditReason, ModerationAuditLogger, MODERATION_LOG_CHANNELS } from '../src/services/moderation/moderationAuditLogger.js';
 import { TICKET_LIFECYCLE_LOG_CHANNEL_ID, ticketLifecycleLogger } from '../src/services/tickets/ticketLifecycleLogger.js';
 
@@ -119,11 +119,11 @@ test('ephemeral ranking, pagination, owner-bound controls, admin checks and conf
   assert.equal(payload.components[1].components[0].options.length, 4);
   await deduct(i);
   assert.equal(payload.flags, 64);
-  i.options.getBoolean = () => true;
-  await openStats(i, 'staff');
+  i.options = { getString: () => 'staff', getUser: () => null };
+  await requestReset(i);
   assert.match(payload.content, /administrators/);
   i.memberPermissions.has = () => true;
-  await openStats(i, 'staff');
+  await requestReset(i);
   assert.equal((await book.report('staff')).users.get(b).score, 1);
   await navigate({ ...i, customId: payload.components[0].components[0].custom_id });
   assert.equal((await book.report('staff')).users.get(b).score, 0);
@@ -261,4 +261,44 @@ test('both teams earn one point at exactly eight cumulative voice hours', () => 
     assert.equal(points(10 * hour), 1);
     assert.equal(points(18 * hour), 2);
   }
+});
+
+test('personal resets verify current membership twice and isolate the selected team after restart', async () => {
+  const { guild, client, cache, book } = setup();
+  guild.members.fetch = async ({ user }) => cache.get(user);
+  for (const user of [a, b]) {
+    await book.run(() => book.append({ user, teams: teamsFor(user), kind: 'first', at: Date.now() }));
+  }
+  function teamsFor(user) { return user === a ? ['staff', 'builder'] : ['staff']; }
+  let payload;
+  const i = { id: '123', guild, client, user: { id: owner }, memberPermissions: { has: () => true },
+    options: { getString: () => 'staff', getUser: () => ({ id: a }) },
+    deferReply() {}, deferUpdate() {}, editReply: v => payload = v };
+  await requestReset(i);
+  const customId = payload.components[0].components[0].custom_id;
+  cache.get(a).roles.cache.delete(roles.staff);
+  await navigate({ ...i, customId });
+  assert.match(payload.content, /isn't on the Staff Team/);
+  await requestReset(i);
+  assert.match(payload.content, /isn't on the Staff Team/);
+  assert.equal((await book.report('staff')).users.get(a).score, 1);
+  cache.get(a).roles.cache.add(roles.staff);
+  await requestReset(i);
+  await navigate({ ...i, customId });
+  const restored = new TeamStats().book(guild);
+  const staff = await restored.report('staff');
+  assert.equal(staff.users.get(a).score, 0);
+  assert.equal(staff.users.get(a).peak, 1);
+  assert.equal(staff.users.get(b).score, 1);
+  assert.equal((await restored.report('builder')).users.get(a).score, 1);
+});
+
+test('personal reset clips only that member’s overlapping voice session', () => {
+  const h = 3600000, teams = ['staff'];
+  const events = [{ kind: 'reset', user: a, at: 4*h, teams },
+    ...[a,b].map(user => ({ kind: 'voice', user, teams, start: 0, at: 9*h, scored: true }))];
+  const { users } = summarize(events, 'staff', 0, 9*h);
+  assert.equal(users.get(a).voice, 5*h);
+  assert.equal(users.get(a).score, 0);
+  assert.equal(users.get(b).score, 1);
 });

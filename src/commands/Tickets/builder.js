@@ -1,9 +1,9 @@
 import { SlashCommandBuilder } from 'discord.js';
-import { openStats, statsOption } from '../../services/teamStatsPanel.js';
+import { openStats } from '../../services/teamStatsPanel.js';
 
 export default {
   slashOnly: true,
-  data: new SlashCommandBuilder().setName('builder').setDescription('Builder activity')
-    .setDMPermission(false).addSubcommand(statsOption),
+  data: new SlashCommandBuilder().setName('builderstats').setDescription('View builder rankings and individual activity privately')
+    .setDMPermission(false),
   execute: interaction => openStats(interaction, 'builder'),
 };

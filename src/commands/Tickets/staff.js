@@ -1,14 +1,12 @@
 import { PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
 import { publicStaffPanel } from '../Community/modules/tigerApplications.js';
 
-import { openStats, statsOption } from '../../services/teamStatsPanel.js';
 
 export default {
   slashOnly: true,
   data: new SlashCommandBuilder()
     .setName('staff')
-    .setDescription('Staff activity and applications')
-    .addSubcommand(statsOption)
+    .setDescription('Staff applications')
     .setDMPermission(false)
     .addSubcommandGroup((group) => group
       .setName('panel')
@@ -18,7 +16,6 @@ export default {
         .setDescription('Post the combined Helper and Builder/Digger application panel'))),
 
   async execute(interaction) {
-    if (interaction.options.getSubcommand() === 'stats') return openStats(interaction, 'staff');
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
       return interaction.reply({ content: 'You need Manage Server to post the staff application panel.', ephemeral: true });
     }
