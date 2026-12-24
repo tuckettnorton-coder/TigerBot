@@ -3,6 +3,7 @@ import { buildSponsorEmbed, parseSponsorAmount, sponsorService, SponsorInputErro
 import { logger } from '../../utils/logger.js';
 
 export default {
+  useDiscordCommandPermissions: true,
   data: new SlashCommandBuilder()
     .setName('sponsor')
     .setDescription('Record cumulative giveaway sponsorships')
@@ -24,7 +25,9 @@ export default {
       .addStringOption(option => option.setName('confirm').setDescription('Type RESET ALL SPONSORS to confirm').setRequired(true))),
 
   async execute(interaction) {
-    if (!interaction.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
+    const delegated = !interaction._isPrefixCommand && interaction.isChatInputCommand?.() === true &&
+      interaction.commandName === 'sponsor' && ['add', 'remove'].includes(interaction.options.getSubcommand());
+    if (!interaction.guild || (!delegated && !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator))) {
       return interaction.reply({ content: 'Only server administrators can modify sponsorship balances.', flags: MessageFlags.Ephemeral });
     }
     if (!sponsorService.isTargetGuild(interaction.guild)) {

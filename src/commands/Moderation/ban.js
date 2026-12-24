@@ -60,6 +60,7 @@ export default {
             guild: interaction.guild,
             user,
             moderator: interaction.member,
+            delegatedBan: interaction.isChatInputCommand?.() === true && !interaction._isPrefixCommand,
             reason,
             proof,
         });

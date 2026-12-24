@@ -121,3 +121,37 @@ test('automatic posts credit the schedule creator once and keep the 24-hour clai
   assert.match(messages[1].components[0].toJSON().components[0].custom_id, /^auto_giveaway_claim:/);
   assert.equal(await points(), 1);
 });
+
+test('Discord-delegated giveaway forms are private and single use, delete works without Manage Server', async () => {
+  const { input, answers, messages, list } = setup();
+  const delegated = name => ({ ...input(name), isChatInputCommand: () => true, memberPermissions: { has: () => false } });
+  await commands.get('gcreate').execute(delegated('gcreate'));
+  const submit = { ...input(), memberPermissions: { has: () => false }, customId: answers.at(-1).custom_id,
+    isModalSubmit: () => true, fields: { getTextInputValue: key => ({ time: '1d', prize: 'Prize', winners: '1' })[key] } };
+  await giveawayComponent({ ...submit, user: { id: 'impostor' } });
+  await giveawayComponent({ ...submit, channel: { id: 'other' } });
+  assert.equal(messages.length, 0);
+  await giveawayComponent(submit);
+  await giveawayComponent(submit);
+  assert.equal(messages.length, 1);
+  const del = delegated('gdelete');
+  del.options.getString = () => messages[0].id;
+  await commands.get('gdelete').execute({ ...del, _isPrefixCommand: true });
+  assert.equal((await list()).length, 1);
+  await commands.get('gdelete').execute(del);
+  assert.equal((await list()).length, 0);
+});
+
+test('permission guard honors only the corresponding Discord application command, never prefix', async () => {
+  const { enforceDefaultCommandPermissions } = await import('../src/utils/permissionGuard.js');
+  const sponsor = (await import('../src/commands/Community/sponsor.js')).default;
+  const auto = (await import('../src/commands/Community/auto-giveaway.js')).default;
+  const { input } = setup();
+  for (const command of [sponsor, auto, legacy, ...giveawayCommands]) {
+    const name = command.data.name;
+    const i = { ...input(name), isChatInputCommand: () => name !== 'Reroll Giveaway',
+      isMessageContextMenuCommand: () => name === 'Reroll Giveaway', memberPermissions: { has: () => false },
+      member: { id: host, permissions: { has: () => false } } };
+    assert.equal(await enforceDefaultCommandPermissions(i, command, { source: 'interactionCreate' }), true, name);
+  }
+});

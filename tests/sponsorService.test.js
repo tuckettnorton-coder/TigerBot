@@ -257,3 +257,24 @@ test('an old queued log uses the new price bands and is displayed with a sponsor
   assert.match(embed.description, new RegExp('Current Tier:.*' + role(0)));
   assert.match(embed.description, /\$1m more to reach/);
 });
+
+test('Discord-authorized sponsor changes need no Administrator bit and do not delegate reset', async () => {
+  const { default: command } = await import('../src/commands/Community/sponsor.js');
+  const { guild, sent } = mock();
+  const execute = async (action, prefix = false) => {
+    let result;
+    await command.execute({
+      guild, commandName: 'sponsor', id: action + String(prefix), user: { id: anotherId },
+      memberPermissions: { has: () => false }, isChatInputCommand: () => !prefix, _isPrefixCommand: prefix,
+      options: { getSubcommand: () => action, getUser: () => ({ id: userId, username: 'Member' }),
+        getString: () => '25M', getMember: () => null },
+      deferReply: async () => {}, editReply: async v => { result = v; }, reply: async v => { result = v; },
+    });
+    return result.content;
+  };
+  assert.match(await execute('add'), /recorded/);
+  assert.match(await execute('remove'), /recorded/);
+  assert.match(await execute('add', true), /administrators/);
+  assert.match(await execute('reset'), /administrators/);
+  assert.equal(sent.length, 2);
+});

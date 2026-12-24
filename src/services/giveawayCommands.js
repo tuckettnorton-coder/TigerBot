@@ -63,11 +63,20 @@ async function settings(i) {
   });
 }
 
-function form(i) {
+// Discord checks the command grant on invocation. Carry that authority
+// only to this user's one form, in the original guild and channel.
+const forms = new Map();
+async function form(i) {
+  const key = 'gw:create:' + i.id;
+  const entry = { guild: i.guildId, channel: i.channel.id, user: i.user.id };
+  forms.set(key, entry);
+  const timeout = setTimeout(() => forms.delete(key), 10 * 60_000);
+  timeout.unref();
+  entry.timeout = timeout;
   const field = (custom_id, label, max_length, extra = {}) => ({ type: 1, components: [
     { type: 4, custom_id, label, max_length, style: 1, required: true, ...extra },
   ] });
-  return i.showModal({ title: 'Create a Giveaway', custom_id: 'gw:create:' + i.user.id, components: [
+  return i.showModal({ title: 'Create a Giveaway', custom_id: key, components: [
     field('time', 'Duration', 64, { placeholder: 'Ex: 10 minutes' }),
     field('winners', 'Number of Winners', 2, { value: '1' }), field('prize', 'Prize', 128),
     field('description', 'Description', 1000, { required: false, style: 2 }),
@@ -76,7 +85,13 @@ function form(i) {
 
 export async function giveawayComponent(i) {
   const [, action, id] = i.customId.split(':');
-  if (action === 'create' && i.isModalSubmit() && i.user.id === id && i.memberPermissions.has(manage)) {
+  if (action === 'create' && i.isModalSubmit()) {
+    const entry = forms.get(i.customId);
+    if (!entry || entry.user !== i.user.id || entry.guild !== i.guildId || entry.channel !== i.channel?.id) {
+      return i.reply({ flags, content: 'This form is unavailable. Run /gcreate again.' });
+    }
+    clearTimeout(entry.timeout);
+    forms.delete(i.customId);
     const read = name => i.fields.getTextInputValue(name);
     return startGiveaway(i, { duration: read('time'), winners: read('winners'), prize: read('prize'), description: read('description') });
   }
@@ -103,7 +118,9 @@ async function execute(i) {
   if (name === 'gabout') return reply('TigerBot giveaways • One entry per member. Press the entry button again to leave. Automated winners have 24 hours to claim.');
   if (name === 'ginvite') return reply('Invite TigerBot: <https://discord.com/oauth2/authorize?client_id=' + i.client.user.id + '&scope=bot%20applications.commands>');
   if (name === 'gping') return reply('Pong! ' + i.client.ws.ping + ' ms');
-  if (!i.memberPermissions.has(manage)) return reply('Manage Server is required.');
+  const delegated = i.guild && !i._isPrefixCommand && (name === 'Reroll Giveaway'
+    ? i.isMessageContextMenuCommand?.() === true : i.isChatInputCommand?.() === true);
+  if (!delegated && !i.memberPermissions?.has(manage)) return reply('You need access to this giveaway command.');
   if (name === 'gsettings') return settings(i);
   if (name === 'gcreate') return form(i);
   if (name === 'gstart') return startGiveaway(i, {
@@ -119,7 +136,7 @@ async function execute(i) {
 }
 
 async function autocomplete(i) {
-  if (!i.memberPermissions.has(manage)) return i.respond([]);
+  if (!i.guild || !i.isAutocomplete?.()) return i.respond([]);
   const q = i.options.getFocused().toLowerCase();
   const ended = i.commandName === 'greroll';
   const list = await getGuildGiveaways(i.client, i.guildId);
@@ -132,4 +149,4 @@ export const giveawayCommands = [
   ...Object.keys(titles).map(definition),
   new ContextMenuCommandBuilder().setName('Reroll Giveaway').setType(ApplicationCommandType.Message)
     .setDMPermission(false).setDefaultMemberPermissions(manage),
-].map(data => ({ data, execute, autocomplete, category: 'Community', slashOnly: true }));
+].map(data => ({ data, execute, autocomplete, useDiscordCommandPermissions: true, category: 'Community', slashOnly: true }));

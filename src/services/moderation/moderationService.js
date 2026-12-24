@@ -222,6 +222,7 @@ export class ModerationService {
     reason = 'No reason provided',
     deleteDays = 0,
     proof = null,
+    delegatedBan = false,
     auditRequestId = null,
     auditRequestProofId = null
   }) {
@@ -234,22 +235,19 @@ export class ModerationService {
         );
       }
 
-      let targetMember = null;
-      try {
-        targetMember = await guild.members.fetch(user.id).catch(() => null);
-      } catch (err) {
-        logger.debug('Target not in guild, proceeding with ban');
-      }
+      // Only a confirmed Unknown Member can skip the target hierarchy check.
+      const targetMember = await guild.members.fetch(user.id).catch(error => {
+        if (Number(error.code) !== 10007) throw error;
+        return null;
+      });
 
       if (targetMember) {
         this.assertModerationHierarchy(moderator, targetMember, 'ban');
       } else {
 
         const isOwner = guild.ownerId === moderator.id;
-        const hasHighPerms = moderator.permissions.has([
-            PermissionFlagsBits.ManageGuild,
-            PermissionFlagsBits.Administrator
-        ]);
+        const hasHighPerms = moderator.permissions.has(PermissionFlagsBits.ManageGuild) ||
+          (delegatedBan && hasModerationStaffRole(moderator));
 
         if (!isOwner && !hasHighPerms) {
             throw new TitanBotError(

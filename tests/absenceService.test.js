@@ -230,3 +230,14 @@ test('request and approved role delivery recover after restart', async () => {
   assert.match(m.logs[1].embeds[0].title, /Absence Accepted/);
   assert.deepEqual(m.deleted, ['message-1']);
 });
+
+test('listed absence ranks may request without Manage Server, never self-approve', async () => {
+  for (const id of ['1584406989474365500', '1536865838257410119']) {
+    const m = fixture(), s = m.service();
+    m.ordinary.roles.cache.set(id, {});
+    await s.request(m.guild, m.other, '42', 3600000, 'away');
+    assert.equal(m.ordinary.roles.cache.has(ABSENCE_ROLE_ID), false);
+    assert.equal(m.logs.length, 1);
+    await assert.rejects(s.review(m.guild, m.other, '42', 'message', 'accept'), /administrators/);
+  }
+});

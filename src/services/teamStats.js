@@ -246,7 +246,7 @@ export class TeamStats {
     }
   }
 
-  install(client) {
+  install(client, updateRosters = async () => {}) {
     const guard = promise => promise.catch(error => console.error('Team activity failed', error));
     const sync = (guild, user, member) => {
       const teams = teamsOf(member);
@@ -256,10 +256,18 @@ export class TeamStats {
     client.on('voiceStateUpdate', (old, state) => {
       if (old.channelId !== state.channelId) sync(state.guild, state.id, state.channelId && state.channelId !== afkChannel && state.member);
     });
-    client.on('guildMemberUpdate', (_, member) => {
-      if (member.voice.channelId) sync(member.guild, member.id, member.voice.channelId !== afkChannel && member);
-    });
-    client.on('guildMemberRemove', member => sync(member.guild, member.id, null));
+    const membershipChanged = (before, after) => {
+      const member = after || before;
+      const oldTeams = teamsOf(before);
+      const newTeams = teamsOf(after);
+      const changed = Object.keys(roles).filter(team => oldTeams.includes(team) !== newTeams.includes(team));
+      const vc = after?.voice?.channelId;
+      if (vc || !after || changed.length) sync(member.guild, member.id, vc && vc !== afkChannel && after);
+      if (changed.length || !after) guard(updateRosters(member.guild, member.id, changed));
+    };
+    client.on('guildMemberUpdate', membershipChanged);
+    client.on('guildMemberRemove', member => membershipChanged(member, null));
+    client.on('guildMemberAdd', member => membershipChanged(null, member));
     const scan = () => {
       for (const guild of client.guilds.cache.values()) {
         const states = guild.voiceStates.cache;

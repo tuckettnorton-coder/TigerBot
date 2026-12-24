@@ -1,5 +1,6 @@
 ﻿import 'dotenv/config';
 import { TeamStats } from './services/teamStats.js';
+import { updateRosters } from './services/teamStatsPanel.js';
 import { Client, Collection, GatewayIntentBits } from 'discord.js';
 import { REST } from '@discordjs/rest';
 import express from 'express';
@@ -109,7 +110,7 @@ class TitanBot extends Client {
       startupLog('Handlers loaded');
 
       this.teamStats = new TeamStats();
-      this.teamStats.install(this);
+      this.teamStats.install(this, updateRosters);
       initializeMusic(this);
       
       startupLog('Logging into Discord...');

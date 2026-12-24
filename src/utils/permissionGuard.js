@@ -156,7 +156,9 @@ export async function enforceDefaultCommandPermissions(interaction, command, con
   // Discord already enforced the actual slash-command ACL. Commands that
   // explicitly opt in must enforce their own authorization before changes.
   // Prefix invocations must still check the native permission bitfield.
-  if (command?.useDiscordCommandPermissions === true && interaction.isChatInputCommand?.() === true && context.source === 'interactionCreate') {
+  if (command?.useDiscordCommandPermissions === true && context.source === 'interactionCreate' &&
+      interaction.guild && !interaction._isPrefixCommand && command.data?.name === interaction.commandName &&
+      (interaction.isChatInputCommand?.() === true || interaction.isMessageContextMenuCommand?.() === true)) {
     return true;
   }
 

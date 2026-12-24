@@ -193,3 +193,59 @@ test('AFK channel stops voice sessions on moves, role updates and startup', asyn
   assert.equal(book.live.size, 0);
   await stats.stop();
 });
+
+test('cross-team views update automatically while scores survive role loss, regrant and restart', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { updateRosters } = await import('../src/services/teamStatsPanel.js');
+  const { stats, guild, book, cache, client } = setup();
+  const events = new EventEmitter();
+  const pending = [];
+  stats.install(events, (...args) => {
+    const job = updateRosters(...args);
+    pending.push(job);
+    return job;
+  });
+  await stats.record(guild, a, 'warn', 'one');
+  await stats.record(guild, a, 'warn', 'two');
+  await book.adjust({ kind: 'deduct', user: a, teams: ['staff'], id: 'test', amount: 1 });
+  const panels = {};
+  const viewer = (user, id) => ({
+    user: { id: user }, member: cache.get(user), client, guild,
+    memberPermissions: { has: () => false }, options: { getBoolean: () => false },
+    deferReply: async () => {}, deferUpdate: async () => {}, deleteReply: async () => { delete panels[id]; },
+    editReply: async value => { panels[id] = value; return { id }; },
+  });
+  const staffPanel = viewer(owner, 'panel-staff'), buildPanel = viewer(b, 'panel-builder');
+  await openStats(staffPanel, 'staff');
+  await openStats(buildPanel, 'builder');
+  const visible = id => panels[id].components.some(row => row.components[0].options?.some(o => o.value === a));
+  assert.ok(visible('panel-staff') && visible('panel-builder'));
+  const change = async (...teams) => {
+    const old = cache.get(a);
+    const next = { ...member(a, ...teams), guild, voice: { channelId: 'vc' } };
+    cache.set(a, next);
+    events.emit('guildMemberUpdate', old, next);
+    await Promise.all(pending);
+    await book.queue;
+  };
+  await change('builder');
+  assert.equal(visible('panel-staff'), false);
+  assert.equal(visible('panel-builder'), true);
+  assert.deepEqual(book.live.get(a).teams, ['builder']);
+  await stats.record(guild, a, 'warn', 'absent');
+  await change();
+  assert.equal(visible('panel-builder'), false);
+  assert.equal(book.live.has(a), false);
+  await change('staff', 'builder');
+  assert.ok(visible('panel-staff') && visible('panel-builder'));
+  assert.deepEqual(book.live.get(a).teams, ['staff','builder']);
+  const saved = (await new TeamStats().book(guild).report('staff')).users.get(a);
+  assert.equal(saved.score, 1);
+  assert.equal(saved.removed, 1);
+  assert.equal(saved.peak, 2);
+  assert.equal(saved.counts.warn, 2);
+  for (const [id, i] of [['panel-staff', staffPanel], ['panel-builder', buildPanel]]) {
+    await navigate({ ...i, message: { id }, customId: panels[id].components.at(-1).components.at(-1).custom_id });
+  }
+  await stats.stop();
+});

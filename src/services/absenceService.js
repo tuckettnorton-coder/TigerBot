@@ -26,7 +26,8 @@ export function parseAbsenceDuration(input) {
 
 export function isAbsenceStaff(guild, member) {
   return Boolean(member && member.guild?.id === guild.id && (
-    member.id === guild.ownerId || member.roles.cache.has(STAFF_TEAM_ROLE_ID) || member.permissions?.has('ManageGuild')
+    member.id === guild.ownerId || member.roles.cache.has(STAFF_TEAM_ROLE_ID) ||
+    member.roles.cache.has('1584406989474365500') || member.roles.cache.has('1536865838257410119') || member.permissions?.has('ManageGuild')
   ));
 }
 

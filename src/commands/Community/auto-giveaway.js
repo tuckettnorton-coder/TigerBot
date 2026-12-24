@@ -11,6 +11,7 @@ function parseDuration(input) {
 }
 
 export default {
+  useDiscordCommandPermissions: true,
   data: new SlashCommandBuilder()
     .setName('auto-giveaway')
     .setDescription('Create and manage repeating giveaways')

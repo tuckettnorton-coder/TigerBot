@@ -5,6 +5,7 @@ import { listGiveaways, manageGiveaway, startGiveaway } from '../../services/giv
 export { giveawayCommands as globalCommands } from '../../services/giveawayCommands.js';
 
 export default {
+  useDiscordCommandPermissions: true,
   data: new SlashCommandBuilder()
     .setName('giveaway')
     .setDescription('Create and manage giveaways')

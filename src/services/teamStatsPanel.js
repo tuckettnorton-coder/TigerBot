@@ -8,7 +8,33 @@ const row = (...components) => ({ type: 1, components });
 const button = (custom_id, label, disabled = false, style = 2) => ({ type: 2, custom_id, label, disabled, style });
 const menu = (custom_id, placeholder, options) => row({ type: 3, custom_id, placeholder, options });
 const admin = i => i.memberPermissions?.has(PermissionFlagsBits.Administrator);
-const canView = (i, team) => admin(i) || teamsOf(i.member).includes(team);
+const canView = (i, team) => Object.hasOwn(roles, team) && (admin(i) || teamsOf(i.member).length > 0);
+
+// Track only currently editable ephemeral panels. The journal stays keyed
+// by member ID and is never rewritten when someone leaves a team.
+const panels = new Map();
+function forget(id) {
+  clearTimeout(panels.get(id)?.timer);
+  panels.delete(id);
+}
+
+export async function updateRosters(guild, changedId, changedTeams) {
+  const updates = [];
+  for (const [id, panel] of panels) {
+    const { i, team, days, page, user } = panel;
+    if (guild.id !== i.guild.id || (!changedTeams.includes(team) && changedId !== i.user.id)) continue;
+    const viewer = guild.members.cache.get(i.user.id);
+    if (!viewer || (!teamsOf(viewer).length && !viewer.permissions?.has(PermissionFlagsBits.Administrator))) {
+      forget(id);
+      updates.push(i.deleteReply().catch(() => {}));
+      continue;
+    }
+    updates.push(render(i, team, days, page, user, panel).catch(() => {
+      if (panels.get(id) === panel) forget(id);
+    }));
+  }
+  await Promise.all(updates);
+}
 const privateReply = (i, content) => i.reply({ content, flags: MessageFlags.Ephemeral });
 const done = content => ({ content, embeds: [], components: [], allowedMentions: { parse: [] } });
 
@@ -40,7 +66,7 @@ export async function deduct(i) {
 }
 
 export async function openStats(i, team) {
-  if (!i.guild || !canView(i, team)) return privateReply(i, 'This leaderboard is private to the team and administrators.');
+  if (!i.guild || !canView(i, team)) return privateReply(i, 'Only Staff Team, Build Team and administrators can view team stats.');
   if (i.options.getBoolean('reset')) {
     if (!admin(i)) return privateReply(i, 'Only administrators can reset points.');
     const prefix = ['team', i.user.id, team, 0, 0, i.id].join(':');
@@ -59,7 +85,10 @@ export async function navigate(i) {
   if (owner !== i.user.id || !canView(i, team)) return privateReply(i, 'This panel is private.');
   if (action === 'reset' && !admin(i)) return privateReply(i, 'Only administrators can reset points.');
   await i.deferUpdate();
-  if (action === 'dismiss') return i.deleteReply();
+  if (action === 'dismiss') {
+    forget(i.message?.id);
+    return i.deleteReply();
+  }
   if (action === 'reset') {
     const ok = await i.client.teamStats.book(i.guild).adjust({
       kind: 'reset', teams: [team], actor: owner, id: 'reset:' + user,
@@ -71,7 +100,7 @@ export async function navigate(i) {
     action === 'member' ? i.values[0] : action === 'back' ? '' : user);
 }
 
-async function render(i, team, days = 0, page = 0, user = '') {
+async function render(i, team, days = 0, page = 0, user = '', current = null) {
   const { users, reset } = await i.client.teamStats.book(i.guild).report(team, days);
   const ranks = [...i.guild.members.cache.values()].filter(m => !m.user.bot && m.roles.cache.has(roles[team]))
     .map(m => ({ id: m.id, name: m.displayName, net: users.get(m.id)?.net || 0 }))
@@ -114,5 +143,14 @@ async function render(i, team, days = 0, page = 0, user = '') {
   components.push(row(...(user ? [button(id('back'), 'Leaderboard', false, 1)] :
     [button(id('prev'), 'Previous', page === 0), button(id('next'), 'Next', page === pages - 1)]),
     button(id('refresh'), 'Refresh'), button(id('dismiss'), 'Dismiss')));
-  return i.editReply({ embeds: [embed], components, allowedMentions: { parse: [] } });
+  if (current && panels.get(current.id) !== current) return;
+  const message = await i.editReply({ embeds: [embed], components, allowedMentions: { parse: [] } });
+  const messageId = message?.id || i.message?.id;
+  if (messageId && !current) {
+    forget(messageId);
+    const timer = setTimeout(() => forget(messageId), 14 * 60000);
+    timer.unref();
+    panels.set(messageId, { id: messageId, i, team, days, page, user, timer });
+  }
+  return message;
 }
