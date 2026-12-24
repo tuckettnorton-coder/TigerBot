@@ -1,4 +1,5 @@
 import { Events } from 'discord.js';
+import { enforceAttachmentOnlyChannel } from '../services/attachmentOnlyChannelService.js';
 import { logger } from '../utils/logger.js';
 import { checkRateLimit } from '../utils/rateLimiter.js';
 import { parsePrefixCommand } from '../utils/prefixParser.js';
@@ -283,6 +284,8 @@ export default {
       if (message.author.bot || !message.guild || !claimMessageOnce(message.id)) return;
 
       logger.debug(`Message received from ${message.author.tag}: ${message.content}`);
+
+      if (await enforceAttachmentOnlyChannel(message)) return;
 
       const bumpOnlyFiltered = await handleBumpOnlyChannel(message);
       if (bumpOnlyFiltered) return;

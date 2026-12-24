@@ -4,6 +4,9 @@ on:
   push:
     paths:
       - 'src/services/noEditService.js'
+      - 'src/services/attachmentOnlyChannelService.js'
+      - 'src/events/messageCreate.js'
+      - 'tests/attachment-only-channel.test.js'
       - 'src/commands/Moderation/noedit.js'
       - 'src/events/messageUpdate.js'
       - 'src/events/messageDelete.js'
@@ -12,6 +15,9 @@ on:
   pull_request:
     paths:
       - 'src/services/noEditService.js'
+      - 'src/services/attachmentOnlyChannelService.js'
+      - 'src/events/messageCreate.js'
+      - 'tests/attachment-only-channel.test.js'
       - 'src/commands/Moderation/noedit.js'
       - 'src/events/messageUpdate.js'
       - 'src/events/messageDelete.js'
@@ -28,4 +34,4 @@ jobs:
           node-version: '22'
           cache: 'npm'
       - run: npm ci --ignore-scripts
-      - run: node --test tests/noedit.test.js
+      - run: node --test tests/noedit.test.js tests/attachment-only-channel.test.js

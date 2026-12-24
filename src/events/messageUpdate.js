@@ -1,4 +1,5 @@
 import { Events } from 'discord.js';
+import { enforceAttachmentOnlyChannel } from '../services/attachmentOnlyChannelService.js';
 import { logEvent, EVENT_TYPES } from '../services/loggingService.js';
 import { logger } from '../utils/logger.js';
 import { formatLogLine } from '../utils/logging/logEmbeds.js';
@@ -13,6 +14,12 @@ export default {
   async execute(oldMessage, newMessage) {
     try {
       if (!newMessage.guild || newMessage.author?.bot) return;
+
+      // Prevent removing all attachments after an otherwise valid upload.
+      if (oldMessage.content !== newMessage.content ||
+          oldMessage.attachments?.size !== newMessage.attachments?.size || newMessage.partial) {
+        if (await enforceAttachmentOnlyChannel(newMessage)) return;
+      }
 
       // Enforce the edited-link filter before logging the edited content.
       if (await enforceNoEditOnUpdate(oldMessage, newMessage)) return;
