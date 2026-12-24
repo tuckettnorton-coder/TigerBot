@@ -92,13 +92,13 @@ test('the public panel uses the requested order and the two-question modal inclu
     'buying_selling_spawners',
     'digging_services',
     'building_services',
+    'shulker_service',
     'claim_giveaway',
     'sponsor_giveaway',
     'clip_farm_request',
     'report_staff',
     'middleman',
     'advertisement',
-    'shulker_service',
   ]);
   assert.equal(options.length, Object.values(TICKET_TYPES).filter(definition => !definition.botOnly).length);
   const option = options.find(option => option.value === typeId);

@@ -18,6 +18,7 @@ const TICKET_PANEL_ORDER = [
   'buying_selling_spawners',
   'digging_services',
   'building_services',
+  'shulker_service',
   'claim_giveaway',
   'sponsor_giveaway',
   'clip_farm_request',
