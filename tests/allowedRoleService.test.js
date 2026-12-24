@@ -53,11 +53,11 @@ function action(id, name, extra = {}) {
   return { id, action: name, userId, actorId, roleId, ...extra };
 }
 
-test('exact eight allowed roles and duration parser', () => {
+test('exact configured allowed roles and duration parser', () => {
   assert.deepEqual(ALLOWED_ROLE_IDS, [
     '1572739717349380106', '1572736966326231101', '1529641819040645341',
     '1580003875375550595', '1513948994898759911', '1571057203388092566',
-    '1571059236790599740', '1508954719006232806',
+    '1571059236790599740', '1508954719006232806', '1585461267785846784',
   ]);
   assert.equal(parseRoleDuration('2h'), 7200000);
   assert.equal(parseRoleDuration('1.5h'), 5400000);

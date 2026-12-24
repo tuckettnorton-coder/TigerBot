@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 export const ALLOWED_ROLE_IDS = Object.freeze([
   '1572739717349380106', '1572736966326231101', '1529641819040645341',
   '1580003875375550595', '1513948994898759911', '1571057203388092566',
-  '1571059236790599740', '1508954719006232806',
+  '1571059236790599740', '1508954719006232806', '1585461267785846784',
 ]);
 export const ROLE_LOG_CHANNEL_ID = '1584363054680907907';
 export const ROLE_LOG_STAFF_ID = '1513634231480483991';
@@ -47,7 +47,7 @@ export function durationLabel(ms) {
 
 export function assertRoleAccess(guild, actor, target, role, delegated = false) {
   if (!role || !roleAllowed(role.id) || (role.guild?.id && role.guild.id !== guild.id)) {
-    throw new RoleInputError('Only the eight configured roles can be changed.');
+    throw new RoleInputError('Only the configured roles can be changed.');
   }
   if (!actor || !target || actor.guild?.id !== guild.id || target.guild?.id !== guild.id) {
     throw new RoleInputError('Both users must be members of this server.');
@@ -70,7 +70,7 @@ export function assertRoleAccess(guild, actor, target, role, delegated = false) 
     throw new RoleInputError('You cannot manage the server owner.');
   }
   // Native Manage Roles and prefix invocations retain their original checks.
-  // An authorized staff slash invocation delegates only the eight allowlisted
+  // An authorized staff slash invocation delegates only the allowlisted
   // roles, regardless of the staff member's native permissions or rank.
   if (!owner && !staffDelegated) {
     if (actor.roles.highest.comparePositionTo(role) <= 0) {

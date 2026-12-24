@@ -12,7 +12,7 @@ const labels = { give: 'Give role', remove: 'Remove role', tempgive: 'Give tempo
 
 const builder = new SlashCommandBuilder()
   .setName('role')
-  .setDescription('Manage only the eight approved Tiger Market roles')
+  .setDescription('Manage only the approved Tiger Market roles')
   .setDMPermission(false)
   .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles);
 

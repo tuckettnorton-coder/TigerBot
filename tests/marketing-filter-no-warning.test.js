@@ -51,6 +51,7 @@ test('all requested trusted roles match the reference role across all five messa
     '1584402962455724052',
     '1571059236790599740',
     '1571057203388092566',
+    '1585461267785846784',
   ];
   const cases = [
     ['giveaway', '1504946935197597878'],
