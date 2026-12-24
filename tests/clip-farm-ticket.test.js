@@ -67,7 +67,7 @@ function fixture() {
   return { guild, member, channels, created, sent, edits };
 }
 
-test('the public panel and two-question modal include Clip Farm Request', async () => {
+test('the public panel uses the requested order and the two-question modal includes Clip Farm Request', async () => {
   const f = fixture();
   assert.equal(MEDIA_MOD_TICKET_STAFF_ROLE_ID, media);
   assert.equal(ticket.categoryId, categoryId);
@@ -86,7 +86,22 @@ test('the public panel and two-question modal include Clip Farm Request', async 
     channel: { async send(payload) { panel = payload; } },
     async deferReply() {}, async editReply() {},
   });
-  const option = panel.components[0].toJSON().components.find(component => component.type === 1).components[0].options.find(option => option.value === typeId);
+  const options = panel.components[0].toJSON().components.find(component => component.type === 1).components[0].options;
+  assert.deepEqual(options.map(option => option.value), [
+    'support',
+    'buying_selling_spawners',
+    'digging_services',
+    'building_services',
+    'claim_giveaway',
+    'sponsor_giveaway',
+    'clip_farm_request',
+    'report_staff',
+    'middleman',
+    'advertisement',
+    'shulker_service',
+  ]);
+  assert.equal(options.length, Object.values(TICKET_TYPES).filter(definition => !definition.botOnly).length);
+  const option = options.find(option => option.value === typeId);
   assert.equal(option.label, ticket.label);
   await ticketSelect.execute({
     guild: f.guild, user: owner, values: [typeId], customId: 'ticket_select',

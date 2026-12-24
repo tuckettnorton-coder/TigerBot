@@ -11,6 +11,30 @@ import {
 import { TICKET_TYPES } from '../../config/ticketTypes.js';
 import { ensureTicketInfrastructure } from '../../services/ticketService.js';
 
+// Keep the public menu order independent of the ticket definitions. Future
+// public ticket types appear at the end; bot-only tickets remain separate.
+const TICKET_PANEL_ORDER = [
+  'support',
+  'buying_selling_spawners',
+  'digging_services',
+  'building_services',
+  'claim_giveaway',
+  'sponsor_giveaway',
+  'clip_farm_request',
+  'report_staff',
+  'middleman',
+  'advertisement',
+];
+const TICKET_PANEL_RANK = new Map(TICKET_PANEL_ORDER.map((id, index) => [id, index]));
+
+function publicTicketEntries() {
+  return Object.entries(TICKET_TYPES)
+    .filter(([, ticket]) => !ticket.botOnly)
+    .sort(([left], [right]) =>
+      (TICKET_PANEL_RANK.get(left) ?? TICKET_PANEL_ORDER.length) -
+      (TICKET_PANEL_RANK.get(right) ?? TICKET_PANEL_ORDER.length));
+}
+
 const TICKET_PANEL_DESCRIPTION = [
   'Please select the category that best describes your request from the dropdown below. This will open a private ticket channel for you and our staff.',
   '**Read the rules before opening a ticket.**',
@@ -69,7 +93,7 @@ export default {
         .setCustomId('ticket_select')
         .setPlaceholder('Select an option...')
         .addOptions(
-          Object.entries(TICKET_TYPES).filter(([, ticket]) => !ticket.botOnly).map(([value, ticket]) => ({
+          publicTicketEntries().map(([value, ticket]) => ({
             value,
             label: ticket.label,
             description: ticket.description.slice(0, 100),
