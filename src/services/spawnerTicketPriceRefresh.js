@@ -120,7 +120,7 @@ async function findOriginalTicketPanel(channel, botId) {
 }
 
 export async function refreshOpenSpawnerTickets(guild, previous, next, requestClose = requestPriceClose) {
-  const stats = { updated: 0, unchanged: 0, failed: 0 };
+  const stats = { updated: 0, unchanged: 0, skippedClosing: 0, failed: 0 };
   if (!hasSpawnerPriceChanges(previous, next)) return stats;
   let channels;
   try {
@@ -143,7 +143,11 @@ export async function refreshOpenSpawnerTickets(guild, previous, next, requestCl
       }
       // The new quote is itself the close request: one ping, one panel, and
       // the normal persistent 24-hour timer with Confirm/Cancel controls.
-      await requestClose(channel, buildUpdatedSpawnerPriceEmbed(result));
+      const posted = await requestClose(channel, buildUpdatedSpawnerPriceEmbed(result));
+      if (posted === null) {
+        stats.skippedClosing += 1;
+        continue;
+      }
       stats.updated += 1;
     } catch (error) {
       stats.failed += 1;
@@ -155,5 +159,6 @@ export async function refreshOpenSpawnerTickets(guild, previous, next, requestCl
 
 export function formatSpawnerRefreshSummary(stats) {
   return `\n✅ Open tickets updated: **${stats.updated}**.` +
+    (stats.skippedClosing ? `\n⏭️ Tickets skipped (pending close request): **${stats.skippedClosing}**.` : '') +
     (stats.failed ? `\n⚠️ ${stats.failed} ticket refresh error(s). Check the bot console for details.` : '');
 }

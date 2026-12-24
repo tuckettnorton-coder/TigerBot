@@ -7,6 +7,7 @@ import {
   buildUpdatedSpawnerPriceEmbed,
   hasSpawnerPriceChanges,
   refreshOpenSpawnerTickets,
+  formatSpawnerRefreshSummary,
 } from '../src/services/spawnerTicketPriceRefresh.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -177,7 +178,7 @@ test('Refresh sends one unpinned owner-only notice to affected open tickets and 
   };
   const stats = await refreshOpenSpawnerTickets(guild, oldPrices, revised('skeleton', { sell64: '10M' }), requestClose);
   assert.deepEqual(requests, ['a']);
-  assert.deepEqual(stats, { updated: 1, unchanged: 3, failed: 0 });
+  assert.deepEqual(stats, { updated: 1, unchanged: 3, skippedClosing: 0, failed: 0 });
   assert.equal(affected.sent.length, 1);
   assert.equal(affected.sent[0].pinned, false);
   // Replacement is handled atomically by the close-request service, not by
@@ -193,10 +194,25 @@ test('Refresh sends one unpinned owner-only notice to affected open tickets and 
   for (const item of all.slice(1)) assert.equal(item.sent.length, 0);
 });
 
+test('Price refresh counts already-closing tickets as skipped, not posted or failed', async () => {
+  const closing = mockTicket('closing', 'buy', 'skeleton', '3');
+  const open = mockTicket('open', 'buy', 'skeleton', '3');
+  const guild = { client: { user: { id: BOT } }, channels: { fetch: async () =>
+    new Collection([closing, open].map(item => [item.channel.id, item.channel])) } };
+  const stats = await refreshOpenSpawnerTickets(guild, oldPrices, revised('skeleton', { buy3: '16.5M' }), async (channel, panel) => {
+    if (channel.id === 'closing') return null;
+    return channel.send({ embeds: [panel] });
+  });
+  assert.deepEqual(stats, { updated: 1, unchanged: 0, skippedClosing: 1, failed: 0 });
+  assert.equal(closing.sent.length, 0);
+  assert.equal(open.sent.length, 1);
+  assert.match(formatSpawnerRefreshSummary(stats), /Tickets skipped \(pending close request\): \*\*1\*\*/);
+});
+
 test('Submitting identical prices does not even scan the ticket channels', async () => {
   const guild = { channels: { async fetch() { throw new Error('Should not fetch'); } } };
   assert.deepEqual(await refreshOpenSpawnerTickets(guild, oldPrices, structuredClone(oldPrices)), {
-    updated: 0, unchanged: 0, failed: 0,
+    updated: 0, unchanged: 0, skippedClosing: 0, failed: 0,
   });
 });
 
@@ -282,7 +298,7 @@ test('Price updates still recognize newly styled ticket panels as well as legacy
   const guild = { client: { user: { id: BOT } }, channels: { fetch: async () => new Collection([legacy, compact, grouped, unaffected].map(item => [item.channel.id, item.channel])) } };
   const updates = [];
   const stats = await refreshOpenSpawnerTickets(guild, oldPrices, revised('skeleton', { buy3: '16.5M' }), async (channel, panel) => updates.push([channel.id, panel.description]));
-  assert.deepEqual(stats, { updated: 3, unchanged: 1, failed: 0 });
+  assert.deepEqual(stats, { updated: 3, unchanged: 1, skippedClosing: 0, failed: 0 });
   assert.deepEqual(updates.map(([id]) => id), ['legacy', 'compact', 'grouped']);
   assert.equal(updates[0][1], updates[1][1]);
   assert.equal(updates[1][1], updates[2][1]);

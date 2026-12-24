@@ -15,7 +15,7 @@ const config={
  building_services:{label:'Building services',categoryName:'Building/Diging',pingRoles:[],accessRoles:[]},
  digging_services:{label:'Digging services',categoryName:'Building/Diging',pingRoles:[],accessRoles:[]},
 };
-const mocks={'discord.js':{EmbedBuilder:Embed,ButtonBuilder:Button,ActionRowBuilder:Row,ButtonStyle:{Danger:4,Secondary:2,Primary:1},ChannelType:{GuildText:0,GuildCategory:4},PermissionFlagsBits:{Administrator:8,ViewChannel:1024},OverwriteType:{Role:0,Member:1},ModalBuilder:class{},TextInputBuilder:class{},TextInputStyle:{},SlashCommandBuilder:Slash},'src/config/ticketTypes.js':{TICKET_TYPES:config},'src/services/tickets/ticketLifecycleLogger.js':{ticketLifecycleLogger:{async created(){}},TICKET_LIFECYCLE_REASON_PREFIX:''},'src/services/transcriptArchive.js':{createTranscriptToken(){},TranscriptArchive:class{}},'src/utils/database.js':{db}};
+const mocks={'discord.js':{EmbedBuilder:Embed,ButtonBuilder:Button,ActionRowBuilder:Row,ButtonStyle:{Danger:4,Secondary:2,Primary:1},ChannelType:{GuildText:0,GuildCategory:4},PermissionFlagsBits:{Administrator:8,ViewChannel:1024},OverwriteType:{Role:0,Member:1},ModalBuilder:class{},TextInputBuilder:class{},TextInputStyle:{},SlashCommandBuilder:Slash},'src/config/ticketTypes.js':{TICKET_TYPES:config},'src/services/tickets/ticketLifecycleLogger.js':{ticketLifecycleLogger:{async created(){}},TICKET_LIFECYCLE_REASON_PREFIX:''},'src/services/transcriptArchive.js':{createTranscriptToken(){},TranscriptArchive:class{}},'src/utils/database.js':{db},'src/services/sponsorService.js':{parseSponsorAmount(){throw Error('Unexpected sponsor input')},SponsorInputError:class extends Error{}}};
 const modules=new Map();
 function getModule(id) {
  if(modules.has(id)) return modules.get(id);
@@ -79,16 +79,38 @@ function interaction(ch,member,message){return {channel:ch,member,message,user:{
  const priceStaff={...member,guild:priceChannel.guild};
  const priceOwner={id:owner,guild:priceChannel.guild};
  const quote={title:'Spawner Prices Updated',description:'Total: 1B'};
- const priorManual=await service.requestClose(priceChannel,priceStaff);
- const combined=await service.requestSpawnerPriceClose(priceChannel,quote);
- assert(!priceTicket.msgs.has(priorManual.id));
+ const priorManualRun=interaction(priceChannel,priceStaff);
+ await cmd.execute(priorManualRun);
+ assert.match(priorManualRun.answer,/Close request sent/);
+ const priorManual=priceTicket.msgs.last();
+ const priorManualState=await store.getCloseRequest(priceChannel.id);
+ assert.equal(priorManualState.source,'manual');
+ assert.equal((await store.listCloseRequests()).find(r=>r.ticketId===priceChannel.id).source,'manual');
+ assert.equal(await service.requestSpawnerPriceClose(priceChannel,quote),null);
+ assert.deepEqual(await store.getCloseRequest(priceChannel.id),priorManualState);
+ assert(priceTicket.msgs.has(priorManual.id));
  assert.equal(priceTicket.msgs.size,1);
+ // Older saved close requests without a source marker are protected using
+ // the actual bot-authored panel, and their existing timer stays untouched.
+ await store.saveCloseRequest(priceChannel.id,priorManualState.expiresAt,priorManual.id);
+ const legacyManualState=await store.getCloseRequest(priceChannel.id);
+ assert.equal(legacyManualState.source,undefined);
+ assert.equal(await service.requestSpawnerPriceClose(priceChannel,quote),null);
+ assert.deepEqual(await store.getCloseRequest(priceChannel.id),legacyManualState);
+ await cancel.execute(interaction(priceChannel,priceOwner,priorManual));
+ assert.equal(await store.getCloseRequest(priceChannel.id),null);
+ const combined=await service.requestSpawnerPriceClose(priceChannel,quote);
+ assert(priceTicket.msgs.has(priorManual.id));
+ assert.equal(priceTicket.msgs.size,2);
  assert.deepEqual(combined.embeds,[quote]);
  assert.equal(combined.content,'<@'+owner+'>');
  assert.deepEqual(combined.components[0].components.map(b=>b.customId),['ticket_close_confirm','ticket_close_cancel']);
  let priceActive=await store.getCloseRequest(priceChannel.id);
  assert.equal(priceActive.messageId,combined.id);
+ assert.equal(priceActive.source,'spawner_price_update');
  assert(priceActive.expiresAt>Date.now()+86390000);
+ // A legacy automatic update is still identifiable and may be refreshed.
+ await store.saveCloseRequest(priceChannel.id,priceActive.expiresAt,combined.id);
  assert.equal(service.getTicketFromChannel(priceChannel).code,'1234');
  const revisedQuote={title:'Spawner Prices Updated',description:'Total: 1.1B'};
  const historical=priceTicket.make({embeds:[{title:'Spawner Prices Updated',footer:{text:'Tiger Market • Spawner Price Update'}}],components:[]},bot);
@@ -111,13 +133,30 @@ function interaction(ch,member,message){return {channel:ch,member,message,user:{
  const manual=await service.requestClose(priceChannel,priceStaff);
  assert(priceTicket.msgs.has(again.id));assert.equal(again.components.length,0);
  assert.equal((await store.getCloseRequest(priceChannel.id)).messageId,manual.id);
+ const manualState=await store.getCloseRequest(priceChannel.id);
+ assert.equal(await service.requestSpawnerPriceClose(priceChannel,quote),null);
+ assert(priceTicket.msgs.has(again.id));assert(priceTicket.msgs.has(manual.id));
+ assert.deepEqual(await store.getCloseRequest(priceChannel.id),manualState);
+ await cancel.execute(interaction(priceChannel,priceOwner,manual));
  const fresh=await service.requestSpawnerPriceClose(priceChannel,quote);
- assert(!priceTicket.msgs.has(again.id));assert(!priceTicket.msgs.has(manual.id));
+ assert(!priceTicket.msgs.has(again.id));assert(priceTicket.msgs.has(manual.id));
  assert.equal(priceTicket.msgs.last().id,fresh.id);
  assert.equal((await store.getCloseRequest(priceChannel.id)).messageId,fresh.id);
  priceChannel.failSend=true;
  await assert.rejects(service.requestSpawnerPriceClose(priceChannel,revisedQuote),/send failed/);
  assert(!priceTicket.msgs.has(fresh.id));assert.equal(await store.getCloseRequest(priceChannel.id),null);
+ priceChannel.failSend=false;
+ // Concurrent manual requests win before the automatic update can modify them.
+ const pendingManual=service.requestClose(priceChannel,priceStaff);
+ const pendingPrice=service.requestSpawnerPriceClose(priceChannel,quote);
+ const [lockedManual,skippedPrice]=await Promise.all([pendingManual,pendingPrice]);
+ assert.equal(skippedPrice,null);
+ assert.equal((await store.getCloseRequest(priceChannel.id)).messageId,lockedManual.id);
+ // A deleted manual panel still has a pending manual deadline; do not revive it.
+ await lockedManual.delete();
+ assert.equal(await service.requestSpawnerPriceClose(priceChannel,quote),null);
+ assert.equal((await store.getCloseRequest(priceChannel.id)).messageId,lockedManual.id);
+ await store.clearCloseRequest(priceChannel.id);
  await assert.rejects(service.requestSpawnerPriceClose(ch,quote),/not a managed spawner/);
  // All ticket creation paths use the same per-service limit, including
  // simultaneous modal submissions and services in a shared category.
@@ -170,7 +209,7 @@ function interaction(ch,member,message){return {channel:ch,member,message,user:{
  guild.channels.fetch=async()=>{throw Error('fetch failed')};
  await assert.rejects(create('building_services'),/fetch failed/);
  console.log('PASS: three tickets per service, fourth blocked, shared category isolation, separate owners, concurrent submissions, renamed/legacy tickets and reopened slots');
- console.log('PASS: integrated spawner price replacement, 24-hour timer, deletion of old and cancelled quotes, latest bottom post, stale buttons, unrelated messages and posting failure');
+ console.log('PASS: manual/legacy close-request protection, concurrent close protection, integrated spawner price replacement, 24-hour timer, cancelled quotes, stale buttons and posting failure');
  console.log('PASS: slash/button refresh, new deadline, legacy panel lookup, concurrent refreshes, expired timer protection, stale buttons, cancellation and failed posting');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 

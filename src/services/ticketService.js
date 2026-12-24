@@ -380,6 +380,7 @@ export async function requestClose(channel, member) {
 
 // Internal price-update path only: use the same saved timer and buttons as
 // /closerequest, without posting the usual additional staff-request embed.
+// Returns null if a manual (or unidentifiable legacy) close request is pending.
 export async function requestSpawnerPriceClose(channel, priceEmbed) {
   const ticket = getTicketFromChannel(channel);
   if (ticket?.typeId !== 'buying_selling_spawners' ||
@@ -391,6 +392,25 @@ export async function requestSpawnerPriceClose(channel, priceEmbed) {
 
 async function replaceCloseRequest(channel, ticket, buildEmbeds, { replacePriceQuote = false } = {}) {
   return withCloseRequestLock(channel.id, async () => {
+    const active = await getCloseRequest(channel.id);
+    // A staff close request normally means the deal is finished. Do this
+    // inside the shared lock so a concurrent /closerequest cannot be replaced.
+    if (replacePriceQuote && active?.source === 'manual') return null;
+
+    const oldPanels = await findCloseRequestPanels(channel, active, replacePriceQuote);
+    if (replacePriceQuote) {
+      const currentPanels = oldPanels.filter(panel => isCloseRequestPanel(panel, channel.client.user.id));
+      // Recognize existing manual requests from older bot versions too, even
+      // if storage does not have the new source marker.
+      if (currentPanels.some(panel => !isSpawnerPriceUpdatePanel(panel))) return null;
+      // If a legacy timer exists, only replace it when its active price-update
+      // panel can be identified. Unknown/deleted panels are left to close normally.
+      if (active && active.source !== 'spawner_price_update' &&
+          !currentPanels.some(panel => (!active.messageId || panel.id === active.messageId) && isSpawnerPriceUpdatePanel(panel))) {
+        return null;
+      }
+    }
+
     // Use the persisted original owner, not an added participant's overwrite.
     let ownerId = await getTicketOwner(channel.id);
     if (!ownerId) {
@@ -400,8 +420,6 @@ async function replaceCloseRequest(channel, ticket, buildEmbeds, { replacePriceQ
     if (!ownerId && replacePriceQuote) throw new Error('Original ticket owner not found');
     if (!ownerId) ownerId = ticket.openerId;
 
-    const active = await getCloseRequest(channel.id);
-    const oldPanels = await findCloseRequestPanels(channel, active, replacePriceQuote);
     // Replacing a price quote can remove multiple historical panels. Clear
     // the old deadline first so a partial deletion or failed post cannot
     // leave an invisible timer that closes the ticket.
@@ -429,7 +447,7 @@ async function replaceCloseRequest(channel, ticket, buildEmbeds, { replacePriceQ
     const embeds = buildEmbeds({ ownerMention, expiresAtUnix, closeRequestedAt });
     const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('ticket_close_confirm').setLabel('Confirm').setStyle(ButtonStyle.Danger), new ButtonBuilder().setCustomId('ticket_close_cancel').setLabel('Cancel').setStyle(ButtonStyle.Secondary));
     const message = await channel.send({ content: ownerMention, embeds, components: [row], allowedMentions: { parse: [], users: [ownerId] } });
-    await saveCloseRequest(channel.id, expiresAt, message.id);
+    await saveCloseRequest(channel.id, expiresAt, message.id, replacePriceQuote ? 'spawner_price_update' : 'manual');
     return message;
   });
 }
