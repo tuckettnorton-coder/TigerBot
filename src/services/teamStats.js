@@ -8,7 +8,7 @@ const compress = promisify(gzip);
 const expand = promisify(gunzip);
 
 export const afkChannel = '1583202572586590420';
-const voicePointMs = 5 * 60 * 60 * 1000;
+const voicePointMs = 8 * 60 * 60 * 1000;
 
 // Mentions, custom emoji, links and punctuation aren't words. Keep the
 // normalized text only in a short-lived cache, never in the activity log.

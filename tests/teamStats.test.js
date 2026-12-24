@@ -70,7 +70,7 @@ test('chat thresholds, absence, adjustments, archived peaks and team resets', as
   assert.equal((await book.report('builder')).users.get(a).score, 1);
 });
 
-test('voice checkpoints, date boundaries, one point per five hours and no offline time', async () => {
+test('voice checkpoints, date boundaries, one point per eight hours and no offline time', async () => {
   const { book, guild } = setup();
   const now = Date.now();
   await book.voice(a, ['staff'], now - 90000000);
@@ -80,7 +80,7 @@ test('voice checkpoints, date boundaries, one point per five hours and no offlin
   assert.equal((await restored.report('staff')).users.get(a).voice, 90000000);
   const u = summarize(book.events, 'staff', 1, now).users.get(a);
   assert.equal(u.voice, 86400000);
-  assert.equal(u.score, 5);
+  assert.equal(u.score, 3);
   await book.voice(a, ['staff'], now + 100);
   await book.voice(a, ['staff'], now + 200);
   await book.run(() => book.append({ kind: 'reset', at: now + 250, teams: ['staff'] }));
@@ -164,12 +164,12 @@ test('voice credit adds across sessions, excludes old unmarked time and clips to
   const events = [{ ...voice(0, 60), scored: false }, voice(60, 72), voice(73, 85),
     { kind: 'reset', teams: ['staff'], at: 90*h }, voice(88, 113)];
   const u = summarize(events, 'staff', 0, 113*h).users.get(a);
-  assert.equal(u.score, 4);
+  assert.equal(u.score, 2);
   assert.equal(u.voice, 23*h);
   const v = summarize(events, 'builder', 1, 113*h).users.get(a);
-  assert.equal(v.score, 9);
-  assert.equal(v.net, 5);
-  assert.equal(v.counts.voicePoints, 5);
+  assert.equal(v.score, 6);
+  assert.equal(v.net, 3);
+  assert.equal(v.counts.voicePoints, 3);
 });
 
 test('AFK channel stops voice sessions on moves, role updates and startup', async () => {
@@ -250,15 +250,15 @@ test('cross-team views update automatically while scores survive role loss, regr
   await stats.stop();
 });
 
-test('both teams earn one point at exactly five cumulative voice hours', () => {
+test('both teams earn one point at exactly eight cumulative voice hours', () => {
   const hour = 3600000;
   const teams = ['staff', 'builder'];
   const voice = (start, at) => ({ start, at, teams, user: a, kind: 'voice', scored: true });
-  const events = [voice(0, 2 * hour), voice(4 * hour, 12 * hour)];
+  const events = [voice(0, 2 * hour), voice(4 * hour, 18 * hour)];
   for (const team of teams) {
     const points = now => summarize(events, team, 0, now).users.get(a).score;
-    assert.equal(points(7 * hour - 1), 0);
-    assert.equal(points(7 * hour), 1);
-    assert.equal(points(12 * hour), 2);
+    assert.equal(points(10 * hour - 1), 0);
+    assert.equal(points(10 * hour), 1);
+    assert.equal(points(18 * hour), 2);
   }
 });
