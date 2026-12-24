@@ -7,9 +7,9 @@ import {
 } from 'discord.js';
 import {
   loadGiveawayRules,
-  persistGiveawayRules,
   postGiveawayRules,
 } from '../../commands/Giveaway/giveawayrulesupdate.js';
+import { claimDuration } from '../../services/giveawayClaimTimes.js';
 import { logger } from '../../utils/logger.js';
 
 export function buildGiveawayRulesModal(data = loadGiveawayRules()) {
@@ -72,7 +72,7 @@ export function buildGiveawayRulesModal(data = loadGiveawayRules()) {
   return modal;
 }
 
-function parseTimes(text) {
+export function parseTimes(text) {
   const lines = String(text || '')
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -82,15 +82,19 @@ function parseTimes(text) {
     throw new Error('Giveaway Claim Times must contain exactly 3 lines: Daily Giveaways, Big Giveaways, Quick Drops.');
   }
 
-  const keys = ['dailyTime', 'bigTime', 'quickTime'];
+  const keys = new Map([['daily giveaways', 'dailyTime'], ['big giveaways', 'bigTime'], ['quick drops', 'quickTime']]);
   const values = {};
 
-  for (let i = 0; i < keys.length; i += 1) {
+  for (let i = 0; i < lines.length; i += 1) {
     const colon = lines[i].indexOf(':');
     if (colon === -1 || !lines[i].slice(colon + 1).trim()) {
       throw new Error(`Invalid claim time line ${i + 1}. Use "Label: Time".`);
     }
-    values[keys[i]] = lines[i].slice(colon + 1).trim();
+    const key = keys.get(lines[i].slice(0, colon).trim().toLowerCase());
+    if (!key || values[key]) throw new Error('Use Daily Giveaways, Big Giveaways and Quick Drops once each.');
+    const value = lines[i].slice(colon + 1).trim();
+    claimDuration(value);
+    values[key] = value;
   }
 
   return values;
@@ -123,7 +127,6 @@ export default {
         sosRule,
       };
 
-      persistGiveawayRules(data);
       await postGiveawayRules(client, data);
 
       await interaction.editReply({

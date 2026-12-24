@@ -12,12 +12,12 @@ export function autoClaimRound(giveaway) {
   return giveaway?.autoGiveawayId && Number.isSafeInteger(round) && round > 0 ? round : null;
 }
 
-export function autoClaimDeadline(giveaway) {
+export function autoClaimDeadline(giveaway, duration = AUTO_CLAIM_DURATION_MS) {
   const round = autoClaimRound(giveaway);
-  return round ? round + AUTO_CLAIM_DURATION_MS : 0;
+  return round ? round + duration : 0;
 }
 
-export function autoClaimError(giveaway, userId, winnerId, round, now = Date.now()) {
+export function autoClaimEligibilityError(giveaway, userId, winnerId, round) {
   if (userId !== winnerId) return '❌ Only the winner assigned to this button can claim this giveaway.';
   if (!giveaway?.autoGiveawayId || !(giveaway.ended || giveaway.isEnded) || !autoClaimRound(giveaway)) {
     return '❌ This giveaway claim is no longer available.';
@@ -26,6 +26,12 @@ export function autoClaimError(giveaway, userId, winnerId, round, now = Date.now
     return '❌ This claim is no longer valid. Please check the latest giveaway winners.';
   }
   if (giveaway.autoClaimTickets?.[userId]) return '✅ You have already claimed this giveaway.';
+  return null;
+}
+
+export function autoClaimError(giveaway, userId, winnerId, round, now = Date.now()) {
+  const error = autoClaimEligibilityError(giveaway, userId, winnerId, round);
+  if (error) return error;
   if (now >= autoClaimDeadline(giveaway)) return '❌ Oops! Unfortunately, you did not claim your giveaway within 24 hours.';
   return null;
 }

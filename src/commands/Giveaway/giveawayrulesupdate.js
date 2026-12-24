@@ -2,7 +2,7 @@ import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { getUpdateState, setUpdateState } from '../../utils/updateState.js';
+import { getLatestUpdateDataFast, getUpdateState, setUpdateState } from '../../utils/updateState.js';
 import { upsertUpdateMessage } from '../../utils/updateMessage.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -65,7 +65,7 @@ export function formatGiveawayRulesMessage(data) {
 **Quick Drops — ${data.quickTime}**
 <#${QUICK_CHANNEL_ID}>
 
-Claim times may vary depending on the giveaway.
+All other channels have a 24-hour claim window.
 
 ## 📥 How to Claim
 
@@ -89,7 +89,8 @@ export const data = new SlashCommandBuilder()
 
 export async function execute(interaction) {
   const { buildGiveawayRulesModal } = await import('../../interactions/modals/giveaway_rules_update_modal.js');
-  await interaction.showModal(buildGiveawayRulesModal(loadGiveawayRules()));
+  const saved = await getLatestUpdateDataFast(interaction.client, interaction.guildId, 'giveawayRules', {});
+  await interaction.showModal(buildGiveawayRulesModal({ ...loadGiveawayRules(), ...saved }));
 }
 
 export default { data, execute };
@@ -114,13 +115,15 @@ export async function postGiveawayRules(client, data) {
     previousMessageIds: [state.giveawayRulesMessageId, loadMessageId()],
     label: 'giveaway rules',
     onSaved: async (message) => {
-      saveMessageId(message.id);
-      await setUpdateState(client, channel.guild.id, {
+      const saved = await setUpdateState(client, channel.guild.id, {
         giveawayRulesMessageId: message.id,
         giveawayRulesChannelId: channel.id,
         giveawayRules: data,
         giveawayRulesMessage: messageContent,
       });
+      if (!saved) throw new Error('Rules posted but could not save the claim times. Please retry the update.');
+      persistGiveawayRules(data);
+      saveMessageId(message.id);
     },
   });
 }

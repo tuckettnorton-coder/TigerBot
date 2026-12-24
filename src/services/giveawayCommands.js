@@ -115,7 +115,7 @@ async function execute(i) {
   const reply = content => i.reply({ flags, content });
   if (name === 'ghelp') return reply(Object.entries(titles).map(([k, v]) => '**/' + k + '**  ' + v).join('\n') +
     '\nRight-click an ended panel → Apps → Reroll Giveaway.');
-  if (name === 'gabout') return reply('TigerBot giveaways • One entry per member. Press the entry button again to leave. Automated winners have 24 hours to claim.');
+  if (name === 'gabout') return reply('TigerBot giveaways • One entry per member. Press the entry button again to leave. Check the giveaway rules for channel claim times. Other channels allow 24 hours.');
   if (name === 'ginvite') return reply('Invite TigerBot: <https://discord.com/oauth2/authorize?client_id=' + i.client.user.id + '&scope=bot%20applications.commands>');
   if (name === 'gping') return reply('Pong! ' + i.client.ws.ping + ' ms');
   const delegated = i.guild && !i._isPrefixCommand && (name === 'Reroll Giveaway'

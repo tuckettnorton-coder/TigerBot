@@ -2,7 +2,7 @@ import { MessageFlags } from 'discord.js';
 import { TICKET_TYPES } from '../../config/ticketTypes.js';
 import { createTicketChannel, logTicket } from '../../services/ticketService.js';
 import { getGuildGiveaways, saveGiveaway } from '../../utils/giveaways.js';
-import { autoClaimError } from '../../services/autoGiveawayClaims.js';
+import { autoClaimDenial } from '../../services/giveawayClaimTimes.js';
 import { Mutex } from '../../utils/mutex.js';
 import { logger } from '../../utils/logger.js';
 
@@ -19,7 +19,7 @@ export default {
       Mutex.runExclusive(`giveaway:${messageId}`, async () => {
         const giveaways = await getGuildGiveaways(client, interaction.guildId);
         const giveaway = giveaways.find(g => String(g.messageId) === messageId);
-        const error = autoClaimError(giveaway, interaction.user.id, winnerId, round);
+        const error = await autoClaimDenial(client, interaction, giveaway, winnerId, round);
         if (error) return interaction.editReply(error);
 
         const answers = {

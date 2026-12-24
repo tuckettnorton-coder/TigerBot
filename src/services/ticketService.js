@@ -251,9 +251,10 @@ function buildWelcomeText(guild, template, user, fallback) {
 // cannot all pass the limit check before their channels have been created.
 export async function createTicketChannel(options) {
   const { guild, user, typeId } = options;
+  const submittedAt = options.submittedAt ?? Date.now();
   const key = `${guild.id}:${user.id}:${typeId}`;
   const previous = ticketCreationLocks.get(key) || Promise.resolve();
-  const current = previous.catch(() => {}).then(() => createTicketChannelUnlocked(options));
+  const current = previous.catch(() => {}).then(() => createTicketChannelUnlocked({ ...options, submittedAt }));
   ticketCreationLocks.set(key, current);
   try {
     return await current;
@@ -262,7 +263,7 @@ export async function createTicketChannel(options) {
   }
 }
 
-async function createTicketChannelUnlocked({ guild, user, typeId, answers = {}, panelFields = [], autoClaim = false }) {
+async function createTicketChannelUnlocked({ guild, user, typeId, answers = {}, panelFields = [], autoClaim = false, submittedAt }) {
   const ticket = TICKET_TYPES[typeId];
   if (!ticket) throw new Error('Unknown ticket type.');
   if (typeId === 'clip_farm_request') {
@@ -354,7 +355,7 @@ async function createTicketChannelUnlocked({ guild, user, typeId, answers = {}, 
   });
   const opening = await channel.send({ embeds: [ticketEmbed], components: [ticketActionRow] });
   if (typeId === 'claim_giveaway' && !autoClaim) {
-    const verification = await regularClaimPanel(guild, user.id, channel.id, answers.ign);
+    const verification = await regularClaimPanel(guild, user.id, channel.id, answers.ign, submittedAt);
     // Keep the original ticket and its controls available even if verification fails.
     try {
       await opening.edit({ embeds: [ticketEmbed, verification], allowedMentions: { parse: [] } });

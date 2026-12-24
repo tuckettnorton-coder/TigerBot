@@ -184,7 +184,7 @@ test('Clip Farm requires both complete answers and retains the three-ticket limi
 test('regular claims keep the opening panel, reserve newest wins first and reject concurrent duplicates', async () => {
   const { guild, sent } = fixture();
   const draw = { guildId: guild.id, hostId: staff, winnerIds: [owner.id], channelId: media,
-    ended: true, endedAt: '2026-12-21T12:00:00Z', regularClaimsTracked: true };
+    ended: true, endedAt: '2026-12-23T10:00:00Z', regularClaimsTracked: true };
   let data = [
     { ...draw, messageId: '100', prize: '50m' },
     { ...draw, messageId: '101', prize: '200m', rerolledAt: '2026-12-23T12:00:00Z' },
@@ -192,6 +192,7 @@ test('regular claims keep the opening panel, reserve newest wins first and rejec
   ];
   guild.client = { db: { get: () => structuredClone(data), set(key, value) { data = structuredClone(value); return true; } } };
   const submit = () => createTicketChannel({ guild, user: owner, typeId: 'claim_giveaway',
+    submittedAt: Date.parse('2026-12-23T13:00:00Z'),
     answers: { hosted_by: 'fake', win_amount: '999m', ign: 'TigerFX_', win_ss: 'yes' } });
   const [first, second] = await Promise.all([submit(), submit(), submit()]);
   const openings = sent.filter(m => m.components);

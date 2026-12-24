@@ -1,5 +1,6 @@
 import { EmbedBuilder, escapeMarkdown } from 'discord.js';
 import { getGuildGiveaways, saveGiveaway } from '../utils/giveaways.js';
+import { claimWindows, latePanel } from './giveawayClaimTimes.js';
 import { Mutex } from '../utils/mutex.js';
 
 function drawTime(g) {
@@ -16,19 +17,25 @@ function wins(records, guildId, userId) {
 
 // Called inside the ticket creation lock for this guild, member and ticket type.
 // Re-read under the draw lock so rerolls and other winners cannot overwrite claims.
-async function reserve(guild, userId, ticketId) {
+async function reserve(guild, userId, ticketId, submittedAt) {
+  const windowFor = await claimWindows(guild.client, guild.id);
+  const eligible = g => submittedAt >= drawTime(g) && submittedAt < drawTime(g) + windowFor(g.channelId).ms;
   const load = async () => wins(await getGuildGiveaways(guild.client, guild.id), guild.id, userId);
   const claim = g => g.regularClaims?.[userId];
-  const select = list => list.find(g => claim(g)?.ticketId === ticketId) || list.find(g => !claim(g));
+  const select = list => list.find(g => claim(g)?.ticketId === ticketId) || list.find(g => !claim(g) && eligible(g));
   for (let attempt = 0; attempt < 3; attempt++) {
     const list = await load();
     const candidate = select(list);
-    if (!candidate) return { previous: list[0] };
+    if (!candidate) {
+      const expired = list.find(g => !claim(g) && drawTime(g) <= submittedAt);
+      if (expired) return { expired, window: windowFor(expired.channelId) };
+      return { previous: list.find(g => claim(g)) };
+    }
     const result = await Mutex.runExclusive('giveaway:' + candidate.messageId, async () => {
       const g = select(await load());
       if (!g || g.messageId !== candidate.messageId) return null;
       if (!claim(g)) {
-        const record = { ticketId, claimedAt: new Date().toISOString(), wonAt: drawTime(g) };
+        const record = { ticketId, claimedAt: new Date(submittedAt).toISOString(), wonAt: drawTime(g) };
         await saveGiveaway(guild.client, guild.id, {
           ...g, regularClaims: { ...g.regularClaims, [userId]: record },
         });
@@ -40,17 +47,18 @@ async function reserve(guild, userId, ticketId) {
   throw new Error('Giveaway results changed during verification');
 }
 
-export async function regularClaimPanel(guild, userId, ticketId, ign) {
+export async function regularClaimPanel(guild, userId, ticketId, ign, submittedAt = Date.now()) {
   const panel = new EmbedBuilder();
   let result;
   try {
-    result = await reserve(guild, userId, ticketId);
+    result = await reserve(guild, userId, ticketId, submittedAt);
   } catch (error) {
     console.error('Giveaway verification failed for ticket ' + ticketId, error);
     return panel.setColor(0xf0ad32).setTitle('⚠️ Giveaway Verification Pending')
       .setDescription('Could not verify the claim for <@' + userId + '>. Staff must check the record before paying.');
   }
-  const { win, previous } = result;
+  const { win, previous, expired, window } = result;
+  if (expired) return latePanel(guild.id, expired, userId, drawTime(expired), window, submittedAt);
   if (!win) {
     return panel.setColor(0xed4245).setTitle('❌ Giveaway Claim Denied')
       .setDescription(previous

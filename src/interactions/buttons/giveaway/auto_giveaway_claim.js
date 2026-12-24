@@ -1,7 +1,7 @@
 import { ActionRowBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, MessageFlags } from 'discord.js';
 import { TICKET_TYPES } from '../../../config/ticketTypes.js';
 import { getGuildGiveaways } from '../../../utils/giveaways.js';
-import { autoClaimError } from '../../../services/autoGiveawayClaims.js';
+import { autoClaimDenial } from '../../../services/giveawayClaimTimes.js';
 
 export default {
   name: 'auto_giveaway_claim',
@@ -16,8 +16,8 @@ export default {
     if (interaction.user.id !== winnerId) return deny('❌ Only the winner assigned to this button can claim this giveaway.');
     const giveaways = await getGuildGiveaways(client, interaction.guildId);
     const giveaway = giveaways.find(g => String(g.messageId) === messageId && String(g.channelId) === interaction.channelId);
-    const error = autoClaimError(giveaway, interaction.user.id, winnerId, round);
-    if (error) return deny(error);
+    const error = await autoClaimDenial(client, interaction, giveaway, winnerId, round);
+    if (error) return interaction.reply({ ...error, flags: MessageFlags.Ephemeral });
 
     const ticket = TICKET_TYPES.claim_giveaway;
     const modal = new ModalBuilder()
