@@ -8,7 +8,7 @@ const compress = promisify(gzip);
 const expand = promisify(gunzip);
 
 export const afkChannel = '1583202572586590420';
-const day = 86400000;
+const voicePointMs = 5 * 60 * 60 * 1000;
 
 // Mentions, custom emoji, links and punctuation aren't words. Keep the
 // normalized text only in a short-lived cache, never in the activity log.
@@ -53,9 +53,9 @@ export function summarize(events, team, days = 0, now = Date.now()) {
       if (!e.scored) continue;
       const before = u.voiceMs;
       u.voiceMs += Math.max(0, end - start);
-      const earned = Math.floor(u.voiceMs / day);
-      const inRange = earned - Math.floor((before + Math.max(0, Math.min(end, since - 1) - start)) / day);
-      u.score += earned - Math.floor(before / day);
+      const earned = Math.floor(u.voiceMs / voicePointMs);
+      const inRange = earned - Math.floor((before + Math.max(0, Math.min(end, since - 1) - start)) / voicePointMs);
+      u.score += earned - Math.floor(before / voicePointMs);
       u.peak = Math.max(u.peak, u.score);
       u.net += inRange;
       u.counts.voicePoints = (u.counts.voicePoints || 0) + inRange;
