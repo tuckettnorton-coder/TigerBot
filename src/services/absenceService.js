@@ -4,6 +4,7 @@ import { parseRoleDuration, durationLabel, RoleInputError } from './allowedRoleS
 export const ABSENCE_ROLE_ID = '1584366241689239632';
 export const ABSENCE_LOG_CHANNEL_ID = '1584369898187001956';
 export const STAFF_TEAM_ROLE_ID = '1513634231480483991';
+const BUILD_TEAM_ROLE_ID = '1584402962455724052';
 export const ABSENCE_REVIEWER_ID = '1379011455906484284';
 const AUDIT_REASON = '[TigerBot absence]';
 const POLL_MS = 5000;
@@ -27,6 +28,7 @@ export function parseAbsenceDuration(input) {
 export function isAbsenceStaff(guild, member) {
   return Boolean(member && member.guild?.id === guild.id && (
     member.id === guild.ownerId || member.roles.cache.has(STAFF_TEAM_ROLE_ID) ||
+    member.roles.cache.has(BUILD_TEAM_ROLE_ID) ||
     member.roles.cache.has('1584406989474365500') || member.roles.cache.has('1536865838257410119') || member.permissions?.has('ManageGuild')
   ));
 }
@@ -116,7 +118,7 @@ export class AbsenceService {
     }
   }
   assertGrant(guild, member, role) {
-    if (!isAbsenceStaff(guild, member)) throw new AbsenceError('Only Tiger Market staff may request an absence.');
+    if (!isAbsenceStaff(guild, member)) throw new AbsenceError('Only Tiger Market staff or Build Team members may request an absence.');
     this.assertManageable(guild, role);
     // The self-service marker must not grant new guild-wide permissions.
     if (member.id !== guild.ownerId && !member.permissions?.has(role.permissions.bitfield)) {
@@ -313,7 +315,7 @@ export class AbsenceService {
         this.assertGrant(guild, member, role);
       } else {
         if (!isAbsenceStaff(guild, member) && !held && !previous && !pending) {
-          throw new AbsenceError('Only Tiger Market staff may use this command.');
+          throw new AbsenceError('Only Tiger Market staff or Build Team members may use this command.');
         }
         if (!held && !previous && !pending) throw new AbsenceError('You are not currently on absence.');
         if (held && role) this.assertManageable(guild, role);
