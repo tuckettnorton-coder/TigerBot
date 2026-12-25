@@ -1,3 +1,4 @@
+import { hasGuildBypass } from './guildAccess.js';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, PermissionFlagsBits, UserSelectMenuBuilder } from 'discord.js';
 import { WarningService } from '../services/moderation/warningService.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
@@ -5,6 +6,7 @@ import { memberHasModerationCommandAccess } from './permissionGuard.js';
 import { canUsePunishmentCommand } from './punishmentAccess.js';
 
 export async function canUseWarningPanel(interaction, client, openerId = interaction.user.id) {
+  if (hasGuildBypass(interaction)) return true;
   if (!interaction.guild || interaction.user.id !== openerId) return false;
   const config = await getGuildConfig(client, interaction.guild.id);
   return canUsePunishmentCommand(interaction,

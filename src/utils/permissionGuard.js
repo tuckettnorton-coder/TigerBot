@@ -1,3 +1,4 @@
+import { hasGuildBypass } from '../utils/guildAccess.js';
 // permissionGuard.js
 
 import { PermissionFlagsBits } from 'discord.js';
@@ -149,7 +150,7 @@ export async function checkModerationPermissions(
  * @returns {Promise<boolean>} true when the member may proceed
  */
 export async function enforceDefaultCommandPermissions(interaction, command, context = {}) {
-  if (isBotOwner(interaction.user?.id)) {
+  if (hasGuildBypass(interaction, command?.data?.name ?? interaction.commandName) || isBotOwner(interaction.user?.id)) {
     return true;
   }
 

@@ -1,3 +1,4 @@
+import { hasGuildBypass } from '../../utils/guildAccess.js';
 import { MessageFlags } from 'discord.js';
 import { allowedRoleService, roleSelectionSessions, buildRoleLogEmbed, RoleInputError } from '../../services/allowedRoleService.js';
 import { isCommandEnabled } from '../../services/commandAccessService.js';
@@ -14,7 +15,7 @@ export default {
     }
     await interaction.deferUpdate();
     try {
-      if (!await isCommandEnabled(client, interaction.guildId, 'role ' + session.action, 'Moderation')) {
+      if (!hasGuildBypass(interaction) && !await isCommandEnabled(client, interaction.guildId, 'role ' + session.action, 'Moderation')) {
         throw new RoleInputError('This role command has been disabled.');
       }
       const result = await allowedRoleService.change(interaction.guild, {

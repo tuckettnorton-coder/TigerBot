@@ -1,3 +1,4 @@
+import { hasGuildBypass, isGuildAdmin } from '../utils/guildAccess.js';
 import { Events } from 'discord.js';
 import { enforceAttachmentOnlyChannel } from '../services/attachmentOnlyChannelService.js';
 import { logger } from '../utils/logger.js';
@@ -190,7 +191,7 @@ const BUMP_ONLY_CHANNEL_ID = '1560862556778930316';
 const BUMP_ONLY_WARNING = '❌ Sorry, you **can’t** send messages here! This channel is exclusively for server bumps. Please use `/bump` to help the server grow!';
 
 async function handleBumpOnlyChannel(message) {
-  if (message.channelId !== BUMP_ONLY_CHANNEL_ID) return false;
+  if (message.channelId !== BUMP_ONLY_CHANNEL_ID || hasGuildBypass(message)) return false;
 
   // This role is exempt from the bump-only channel warning and deletion.
   if (message.member?.roles?.cache?.has('1536862219407597660')) return false;
@@ -219,6 +220,7 @@ async function handleBumpOnlyChannel(message) {
 }
 
 export async function handleMarketingFilter(message) {
+  if (hasGuildBypass(message)) return false;
   const matchedWord = findMarketingWord(message.content);
   const duplicateCharacter = findDuplicateCharacter(message);
   const isDuplicateCharacterViolation =
@@ -285,6 +287,13 @@ export default {
 
       logger.debug(`Message received from ${message.author.tag}: ${message.content}`);
 
+      // Discord may omit the member on uncached messages. Avoid deleting
+      // anything when exemptions cannot be verified.
+      if (!message.member?.permissions && message.guild.members?.fetch && !hasGuildBypass(message)) {
+        const member = await message.guild.members.fetch(message.author.id).catch(() => null);
+        if (!member?.permissions) return;
+        if (isGuildAdmin(message.guild, message.author.id, member) && !hasGuildBypass(message)) return;
+      }
       if (await enforceAttachmentOnlyChannel(message)) return;
 
       const bumpOnlyFiltered = await handleBumpOnlyChannel(message);
@@ -294,7 +303,7 @@ export default {
       if (marketingFiltered) return;
 
       const repeated = await handleRepeatMessage(message, client);
-      if (repeated) {
+      if (repeated && !hasGuildBypass(message)) {
         return;
       }
 
@@ -463,7 +472,8 @@ async function handlePrefixCommand(message, client) {
       return; 
     }
 
-    if (isMaintenanceMode() && !isBotOwner(message.author.id)) {
+    const bypass = hasGuildBypass(message, resolvedCommandName);
+    if (!bypass && isMaintenanceMode() && !isBotOwner(message.author.id)) {
       await message.channel.send({
         embeds: [createEmbed({
           title: 'Maintenance Mode',
@@ -474,7 +484,7 @@ async function handlePrefixCommand(message, client) {
       return;
     }
 
-    if (!isCommandCategoryEnabled(command.category)) {
+    if (!bypass && !isCommandCategoryEnabled(command.category)) {
       await message.channel.send({
         embeds: [createEmbed({
           title: 'Feature Disabled',
@@ -498,7 +508,7 @@ async function handlePrefixCommand(message, client) {
       return;
     }
 
-    if (!(await isCommandEnabled(client, message.guild.id, resolvePrefixAccessKey(command.data, args), command.category))) {
+    if (!bypass && !(await isCommandEnabled(client, message.guild.id, resolvePrefixAccessKey(command.data, args), command.category))) {
       const embed = createEmbed({
         title: 'Command Disabled',
         description: 'This command has been disabled for this server.',
@@ -548,6 +558,7 @@ async function handleCountingGame(message, client) {
     const invalidAttempt = !validCount || message.author.id === config.lastUserId;
 
     if (invalidAttempt) {
+      if (hasGuildBypass(message)) return false;
       await message.delete().catch(() => {});
       return true;
     }

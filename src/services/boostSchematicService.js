@@ -1,3 +1,4 @@
+import { hasGuildBypass, isGuildAdmin } from '../utils/guildAccess.js';
 import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -16,14 +17,14 @@ const folder = guildId => path.resolve('data', 'boost-schematics', guildId);
 const libraryLock = guildId => 'boost-schematic-library:' + guildId;
 
 export function isAdmin(interaction) {
-  return Boolean(interaction.guildId && interaction.memberPermissions?.has(PermissionFlagsBits.Administrator));
+  return hasGuildBypass(interaction) || Boolean(interaction.guildId && interaction.memberPermissions?.has(PermissionFlagsBits.Administrator));
 }
 
 export async function hasBoosterRole(interaction) {
   if (!interaction.guild || !interaction.user) return false;
   // Fetch the current member rather than trusting an old dropdown or stale cache.
   const member = await interaction.guild.members.fetch({ user: interaction.user.id, force: true });
-  return member.roles.cache.has(BOOSTER_ROLE);
+  return isGuildAdmin(interaction.guild, interaction.user.id, member) || member.roles.cache.has(BOOSTER_ROLE);
 }
 
 export async function listBoostSchematics(client, guildId) {

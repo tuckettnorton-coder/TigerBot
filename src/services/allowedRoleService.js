@@ -1,3 +1,4 @@
+import { isGuildAdmin } from '../utils/guildAccess.js';
 import { createHash, randomUUID } from 'node:crypto';
 
 export const ALLOWED_ROLE_IDS = Object.freeze([
@@ -53,8 +54,9 @@ export function assertRoleAccess(guild, actor, target, role, delegated = false) 
     throw new RoleInputError('Both users must be members of this server.');
   }
   const owner = actor.id === guild.ownerId;
+  const privileged = isGuildAdmin(guild, actor.id, actor);
   const staffDelegated = delegated === true && canUseDelegatedRoleCommand(guild, actor);
-  if (!owner && !staffDelegated && !actor.permissions?.has('ManageRoles')) {
+  if (!privileged && !staffDelegated && !actor.permissions?.has('ManageRoles')) {
     throw new RoleInputError('You need staff access to this command or Manage Roles permission.');
   }
   const bot = guild.members.me;
@@ -69,10 +71,10 @@ export function assertRoleAccess(guild, actor, target, role, delegated = false) 
   if (!owner && target.id === guild.ownerId) {
     throw new RoleInputError('You cannot manage the server owner.');
   }
-  // Native Manage Roles and prefix invocations retain their original checks.
+  // Non-admin Manage Roles and prefix invocations retain their original checks.
   // An authorized staff slash invocation delegates only the allowlisted
   // roles, regardless of the staff member's native permissions or rank.
-  if (!owner && !staffDelegated) {
+  if (!privileged && !staffDelegated) {
     if (actor.roles.highest.comparePositionTo(role) <= 0) {
       throw new RoleInputError('You can only manage roles below your highest role.');
     }

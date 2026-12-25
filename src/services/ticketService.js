@@ -1,3 +1,4 @@
+import { isGuildAdmin } from '../utils/guildAccess.js';
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -63,7 +64,7 @@ export function resolveTicketAccessRoles(guild, ticket) {
 
 export function isStaffForTicket(member, ticket) {
   if (!member || !ticket) return false;
-  if (member.permissions?.has(PermissionFlagsBits.Administrator)) return true;
+  if (isGuildAdmin(member.guild, member.id, member) || member.permissions?.has(PermissionFlagsBits.Administrator)) return true;
   if (ticket.supportUsers?.includes(member.id)) return true;
 
   // Universal staff controls remain enabled except where the role is ping-only.
@@ -275,7 +276,8 @@ async function createTicketChannelUnlocked({ guild, user, typeId, answers = {}, 
       }
     }
   }
-  if (typeId === 'sponsor_giveaway') {
+  const bypass = isGuildAdmin(guild, user.id);
+  if (!bypass && typeId === 'sponsor_giveaway') {
     const minimum = 25_000_000n;
     const message = 'Sponsor giveaways require a valid amount of at least **25M (25,000,000)**. Please enter 25M or more.';
     let amount;
@@ -287,7 +289,7 @@ async function createTicketChannelUnlocked({ guild, user, typeId, answers = {}, 
     }
     if (amount < minimum) throw new Error(message);
   }
-  const openTickets = await findOpenTicketsOfType(guild, user.id, typeId);
+  const openTickets = bypass ? [] : await findOpenTicketsOfType(guild, user.id, typeId);
   if (openTickets.length >= MAX_OPEN_TICKETS_PER_TYPE) {
     return { existing: openTickets[0], limitMessage: formatTicketLimitMessage(typeId, openTickets) };
   }

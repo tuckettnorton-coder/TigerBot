@@ -1,3 +1,4 @@
+import { isGuildAdmin } from '../utils/guildAccess.js';
 import { logger } from '../utils/logger.js';
 
 // These roles are completely exempt from the edited-link filter.
@@ -66,7 +67,7 @@ export async function enforceNoEditOnUpdate(oldMessage, newMessage) {
   if (!(await isNoEditEnabled(client, guild.id))) return false;
 
   const authorId = newMessage.author?.id || oldMessage?.author?.id;
-  if (!authorId) return false;
+  if (!authorId || isGuildAdmin(guild, authorId, newMessage.member)) return false;
 
   // An exempt role must never be accidentally moderated due to missing member data.
   let member = newMessage.member?.roles?.cache?.has ? newMessage.member : null;
@@ -83,7 +84,7 @@ export async function enforceNoEditOnUpdate(oldMessage, newMessage) {
     logger.warn('No Edit: member roles unavailable for user ' + authorId + '; skipping deletion.');
     return false;
   }
-  if ([...NO_EDIT_EXEMPT_ROLE_IDS].some((roleId) => member.roles.cache.has(roleId))) {
+  if (isGuildAdmin(guild, authorId, member) || [...NO_EDIT_EXEMPT_ROLE_IDS].some((roleId) => member.roles.cache.has(roleId))) {
     return false;
   }
 

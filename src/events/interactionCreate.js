@@ -1,3 +1,4 @@
+import { hasGuildBypass } from '../utils/guildAccess.js';
 import { giveawayComponent } from '../services/giveawayCommands.js';
 import { navigate } from '../services/teamStatsPanel.js';
 import { Events, MessageFlags } from 'discord.js';
@@ -119,7 +120,8 @@ export default {
               );
             }
 
-            if (isMaintenanceMode() && !isBotOwner(interaction.user.id)) {
+            const bypass = hasGuildBypass(interaction);
+            if (!bypass && isMaintenanceMode() && !isBotOwner(interaction.user.id)) {
               throw createError(
                 'Bot is in maintenance mode',
                 ErrorTypes.CONFIGURATION,
@@ -128,7 +130,7 @@ export default {
               );
             }
 
-            if (!isCommandCategoryEnabled(command.category)) {
+            if (!bypass && !isCommandCategoryEnabled(command.category)) {
               throw createError(
                 `Feature disabled for category ${command.category}`,
                 ErrorTypes.CONFIGURATION,
@@ -138,7 +140,7 @@ export default {
             }
 
             const defaultCooldownSec = Number(botConfig.commands?.defaultCooldown) || 0;
-            if (defaultCooldownSec > 0 && !isBotOwner(interaction.user.id)) {
+            if (!bypass && defaultCooldownSec > 0 && !isBotOwner(interaction.user.id)) {
               const cooldownKey = `${interaction.user.id}:${interaction.commandName}`;
               const expiresAt = client.cooldowns.get(cooldownKey);
 
@@ -155,7 +157,7 @@ export default {
               client.cooldowns.set(cooldownKey, Date.now() + defaultCooldownSec * 1000);
             }
 
-            const abuseProtection = await enforceAbuseProtection(interaction, command, interaction.commandName);
+            const abuseProtection = bypass ? { allowed: true } : await enforceAbuseProtection(interaction, command, interaction.commandName);
             if (!abuseProtection.allowed) {
               const formattedCooldown = formatCooldownDuration(abuseProtection.remainingMs);
               throw createError(
@@ -177,7 +179,7 @@ export default {
             if (interaction.guild) {
               guildConfig = await getGuildConfig(client, interaction.guild.id, interactionTraceContext);
               const accessKey = rerollMenu ? 'greroll' : resolveSlashAccessKey(interaction);
-              if (!(await isCommandEnabled(client, interaction.guild.id, accessKey, command.category))) {
+              if (!bypass && !(await isCommandEnabled(client, interaction.guild.id, accessKey, command.category))) {
                 throw createError(
                   `Command ${accessKey} is disabled in this guild`,
                   ErrorTypes.CONFIGURATION,

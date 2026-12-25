@@ -1,3 +1,4 @@
+import { isGuildAdmin } from '../utils/guildAccess.js';
 import { createHash } from 'node:crypto';
 import { prepareSponsorProgressEmojis, renderSponsorProgressBar } from './sponsorProgressBar.js';
 
@@ -296,11 +297,10 @@ export class SponsorService {
     });
   }
 
-  // A full reset is deliberately an owner-only, confirmed action, not an
-  // automatic migration. Keep all past transactions for audit and restore.
+  // Require explicit confirmation and keep past transactions for audit and restore.
   async resetAll(guild, { id, actorId, confirmation, timestamp = Date.now() }) {
-    if (!this.isTargetGuild(guild) || actorId !== guild.ownerId || confirmation !== 'RESET ALL SPONSORS') {
-      throw new SponsorInputError('Only the server owner can reset all sponsor balances with the exact confirmation.');
+    if (!this.isTargetGuild(guild) || !isGuildAdmin(guild, actorId) || confirmation !== 'RESET ALL SPONSORS') {
+      throw new SponsorInputError('Only the server owner or an administrator can reset all sponsor balances with the exact confirmation.');
     }
     return this.lock(guild, async () => {
       const state = await this.state(guild);

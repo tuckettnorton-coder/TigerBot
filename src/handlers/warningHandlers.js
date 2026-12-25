@@ -1,3 +1,4 @@
+import { hasGuildBypass } from '../utils/guildAccess.js';
 import { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } from 'discord.js';
 import { PRIVATE_MODERATION_REPLY, confirmModerationAction } from '../utils/moderationConfirmation.js';
 import { WarningService } from '../services/moderation/warningService.js';
@@ -12,7 +13,7 @@ const warningDeleteSpecificHandler = {
     try {
       const [, targetUserId, originalModeratorId] = interaction.customId.split(':');
       
-      if (interaction.user.id !== originalModeratorId) {
+      if (!hasGuildBypass(interaction) && interaction.user.id !== originalModeratorId) {
         return await replyUserError(interaction, { type: ErrorTypes.PERMISSION, message: 'Only the moderator who viewed these warnings can delete them.' });
       }
       if (!await canUseWarningPanel(interaction, client, originalModeratorId)) {
@@ -48,7 +49,7 @@ const warningClearAllHandler = {
     try {
       const [, targetUserId, originalModeratorId] = interaction.customId.split(':');
       
-      if (interaction.user.id !== originalModeratorId) {
+      if (!hasGuildBypass(interaction) && interaction.user.id !== originalModeratorId) {
         return await replyUserError(interaction, { type: ErrorTypes.PERMISSION, message: 'Only the moderator who viewed these warnings can clear them.' });
       }
       if (!await canUseWarningPanel(interaction, client, originalModeratorId)) {
@@ -86,7 +87,7 @@ async function warningDeleteModalHandler(interaction, client) {
   try {
     const [, targetUserId, originalModeratorId] = interaction.customId.split(':');
     
-    if (interaction.user.id !== originalModeratorId) {
+    if (!hasGuildBypass(interaction) && interaction.user.id !== originalModeratorId) {
       return await replyUserError(interaction, { type: ErrorTypes.PERMISSION, message: 'Only the original moderator can delete warnings.' });
     }
     if (!await canUseWarningPanel(interaction, client, originalModeratorId)) {
@@ -130,7 +131,7 @@ async function warningClearConfirmModalHandler(interaction, client) {
   try {
     const [, targetUserId, originalModeratorId] = interaction.customId.split(':');
     
-    if (interaction.user.id !== originalModeratorId) {
+    if (!hasGuildBypass(interaction) && interaction.user.id !== originalModeratorId) {
       return await replyUserError(interaction, { type: ErrorTypes.PERMISSION, message: 'Only the original moderator can clear warnings.' });
     }
     if (!await canUseWarningPanel(interaction, client, originalModeratorId)) {

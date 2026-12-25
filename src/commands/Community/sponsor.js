@@ -1,3 +1,4 @@
+import { hasGuildBypass } from '../../utils/guildAccess.js';
 import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { buildSponsorEmbed, parseSponsorAmount, sponsorService, SponsorInputError } from '../../services/sponsorService.js';
 import { logger } from '../../utils/logger.js';
@@ -21,13 +22,13 @@ export default {
       .addStringOption(option => option.setName('amount').setDescription('Amount to deduct (25M, 1.5B, 1T, 500K)').setMaxLength(60).setRequired(true)))
     .addSubcommand(sub => sub
       .setName('reset')
-      .setDescription('OWNER ONLY: reset all sponsor balances and roles')
+      .setDescription('Administrators and owner: reset all sponsor balances and roles')
       .addStringOption(option => option.setName('confirm').setDescription('Type RESET ALL SPONSORS to confirm').setRequired(true))),
 
   async execute(interaction) {
     const delegated = !interaction._isPrefixCommand && interaction.isChatInputCommand?.() === true &&
       interaction.commandName === 'sponsor' && ['add', 'remove'].includes(interaction.options.getSubcommand());
-    if (!interaction.guild || (!delegated && !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator))) {
+    if (!interaction.guild || (!delegated && !hasGuildBypass(interaction))) {
       return interaction.reply({ content: 'Only server administrators can modify sponsorship balances.', flags: MessageFlags.Ephemeral });
     }
     if (!sponsorService.isTargetGuild(interaction.guild)) {

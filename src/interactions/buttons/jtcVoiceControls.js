@@ -1,3 +1,4 @@
+import { hasGuildBypass } from '../../utils/guildAccess.js';
 import {
     ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder,
     UserSelectMenuBuilder, ComponentType, MessageFlags, PermissionFlagsBits
@@ -34,7 +35,7 @@ export function buildVoiceControls(channel, ownerId) {
         ' · Limit: ' + (channel.userLimit || 'Unlimited');
     const panel = new ContainerBuilder()
         .addTextDisplayComponents(new TextDisplayBuilder().setContent(
-            '## Voice Chat Controls\n\nUse the buttons below to control your voice channel. Only the original creator can use them.'
+            '## Voice Chat Controls\n\nUse the buttons below to control your voice channel. The creator and server administrators can use them.'
         ))
         .addSeparatorComponents(new SeparatorBuilder())
         .addTextDisplayComponents(new TextDisplayBuilder().setContent('**Button Usage**\n' + guide))
@@ -50,14 +51,17 @@ export function buildVoiceControls(channel, ownerId) {
     };
 }
 
-async function checkOwner(interaction, client, channelId) {
+async function getControlAccess(interaction, client, channelId) {
     if (!interaction.guild || interaction.channelId !== channelId) return null;
     const channel = interaction.guild.channels.cache.get(channelId);
     if (!channel || !channel.isVoiceBased() || channel.type !== 2) return null;
     const info = await getTemporaryChannelInfo(client, interaction.guildId, channelId);
-    if (!info || info.ownerId !== interaction.user.id) return null;
-    if (interaction.guild.voiceStates.cache.get(interaction.user.id)?.channelId !== channelId) return null;
-    return channel;
+    if (!info) return null;
+    if (!hasGuildBypass(interaction)) {
+        if (info.ownerId !== interaction.user.id) return null;
+        if (interaction.guild.voiceStates.cache.get(interaction.user.id)?.channelId !== channelId) return null;
+    }
+    return { channel, ownerId: info.ownerId };
 }
 
 async function selectMember(interaction, client, channel, action) {
@@ -82,9 +86,9 @@ async function selectMember(interaction, client, channel, action) {
     }
     await selection.deferUpdate();
     try {
-        const current = await checkOwner(selection, client, channel.id);
+        const current = (await getControlAccess(selection, client, channel.id))?.channel;
         if (!current) {
-            return await selection.editReply({ content: '❌ Only the original creator can use these controls while in their voice channel.', components: [] });
+            return await selection.editReply({ content: '❌ You must be the creator in this channel or a server administrator.', components: [] });
         }
         const targetId = selection.values[0];
         if (targetId === interaction.user.id || targetId === client.user.id) {
@@ -123,8 +127,9 @@ export default {
     name: PREFIX,
     async execute(interaction, client, [channelId, action]) {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        const channel = await checkOwner(interaction, client, channelId);
-        if (!channel) return await interaction.editReply('❌ Only the original creator can use these controls while in their voice channel.');
+        const access = await getControlAccess(interaction, client, channelId);
+        const channel = access?.channel;
+        if (!channel) return await interaction.editReply('❌ You must be the creator in this channel or a server administrator.');
         if (!actions.some(([key]) => key === action)) return await interaction.editReply('❌ Unknown voice control.');
         if (action === 'disconnect' || action === 'block') return selectMember(interaction, client, channel, action);
 
@@ -151,7 +156,7 @@ export default {
             }
             updated = await channel.guild.channels.fetch(channel.id, { force: true }) || updated;
             try {
-                const panel = buildVoiceControls(updated, interaction.user.id);
+                const panel = buildVoiceControls(updated, access.ownerId);
                 if (!interaction.message.flags.has(MessageFlags.IsComponentsV2)) {
                     // Clear the previous embed when upgrading an existing panel.
                     panel.embeds = [];

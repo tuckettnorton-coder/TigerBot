@@ -141,7 +141,7 @@ test('approval keeps its decision in the request channel; regular audit log cred
   assert.equal(f.actions[0].reason, 'Severe rule violation');
   assert.equal(f.actions[0].auditRequestId, ids.request);
   assert.equal(f.weekly.size, 1);
-  assert.equal(f.limitChecks.length, 1);
+  assert.equal(f.limitChecks.length, 0); // Admin approvals are logged but bypass the weekly cap.
   assert.deepEqual(f.removed, [pendingId]);
   assert.equal(f.sent.length, 2);
   assert.equal(f.sent[1].channelId, BAN_REQUEST_CHANNEL_ID);

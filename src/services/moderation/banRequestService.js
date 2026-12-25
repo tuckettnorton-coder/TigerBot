@@ -1,3 +1,4 @@
+import { isGuildAdmin } from '../../utils/guildAccess.js';
 import { createHash } from 'node:crypto';
 import { PermissionFlagsBits } from 'discord.js';
 import { ModerationService } from './moderationService.js';
@@ -29,7 +30,7 @@ function hasRole(member, roleIds) {
   return roleIds.some(id => member?.roles?.cache?.has(id));
 }
 function isAdministrator(member, guild) {
-  return member?.id === guild?.ownerId || Boolean(member?.permissions?.has(PermissionFlagsBits.Administrator));
+  return isGuildAdmin(guild, member?.id, member);
 }
 export function canReviewBanRequest(member, guild) {
   return Boolean(member && guild && member.guild?.id === guild.id && !member.user?.bot &&
@@ -261,7 +262,7 @@ export class BanRequestService {
         const targetMember = await this.member(guild, request.targetId);
         if (targetMember) this.moderation.assertModerationHierarchy(reviewer, targetMember, 'ban');
         const user = targetMember?.user || await guild.client.users.fetch(request.targetId);
-        await this.moderation.assertWeeklyLimit(guild.id, reviewerId, 'ban');
+        if (!isAdministrator(reviewer, guild)) await this.moderation.assertWeeklyLimit(guild.id, reviewerId, 'ban');
         Object.assign(request, { status: 'approving', reviewedBy: reviewerId, reviewedAt: this.now(), decisionReason });
         await this.save(guild, state);
         try {

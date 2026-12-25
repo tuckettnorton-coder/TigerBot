@@ -1,3 +1,4 @@
+import { isGuildAdmin } from '../../utils/guildAccess.js';
 // moderationService.js
 
 import { PermissionFlagsBits } from 'discord.js';
@@ -45,10 +46,10 @@ async function prepareProof(guild, action, targetId, moderatorId, attachment) {
 export class ModerationService {
 
   static async assertModerationCommandAccess(member) {
-    const isServerOwner = member?.guild?.ownerId === member?.id;
+    const privileged = isGuildAdmin(member?.guild, member?.id, member);
     const hasAllowedRole = hasModerationStaffRole(member);
 
-    if (!isServerOwner && !hasAllowedRole) {
+    if (!privileged && !hasAllowedRole) {
       throw new TitanBotError(
         'Moderation command permission denied',
         ErrorTypes.PERMISSION,
@@ -137,7 +138,7 @@ export class ModerationService {
       return { valid: false, error: 'Invalid moderator or target' };
     }
 
-    if (moderator.guild?.ownerId === moderator.id) {
+    if (isGuildAdmin(moderator.guild, moderator.id, moderator) && target.id !== moderator.guild.ownerId) {
       return { valid: true };
     }
 

@@ -1,3 +1,4 @@
+import { PermissionFlagsBits } from 'discord.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -221,7 +222,7 @@ test('reconciliation replaces old tier with new tier and preserves saved balance
   assert.ok(!m.member.roles.cache.has(role(2)));
 });
 
-test('full reset requires owner and exact confirmation; clears all four sponsor roles while retaining audit history', async () => {
+test('owner reset requires exact confirmation; clears all four sponsor roles while retaining audit history', async () => {
   const m = mock(), service = new SponsorService(logger);
   await service.change(m.guild, tx('add', 'add', '751M'));
   const outsider = { ...m.member, id: anotherId, roles: {
@@ -277,4 +278,14 @@ test('Discord-authorized sponsor changes need no Administrator bit and do not de
   assert.match(await execute('add', true), /administrators/);
   assert.match(await execute('reset'), /administrators/);
   assert.equal(sent.length, 2);
+});
+
+test('admin can reset sponsors only with exact confirmation', async () => {
+  const m = mock(), service = new SponsorService(logger);
+  await service.change(m.guild, tx('add', 'add', '751M'));
+  m.member.permissions = { has: p => p === PermissionFlagsBits.Administrator };
+  const request = { id: 'admin-reset', actorId: userId };
+  await assert.rejects(service.resetAll(m.guild, { ...request, confirmation: 'yes' }), SponsorInputError);
+  const result = await service.resetAll(m.guild, { ...request, confirmation: 'RESET ALL SPONSORS' });
+  assert.equal(result.accountsReset, 1);
 });

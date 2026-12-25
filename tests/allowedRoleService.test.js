@@ -1,3 +1,4 @@
+import { PermissionFlagsBits } from 'discord.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -30,7 +31,7 @@ function mock() {
   for (const id of ALLOWED_ROLE_IDS) guild.roles.cache.set(id, makeRole(id, 2));
   guild.roles.cache.set(unrelated, makeRole(unrelated, 1));
   guild.roles.cache.set(ROLE_LOG_STAFF_ID, makeRole(ROLE_LOG_STAFF_ID, 3));
-  const makeMember = (id, position) => ({ id, guild, permissions: { has(value) { return id !== actorId || actorManage; } },
+  const makeMember = (id, position) => ({ id, guild, permissions: { has(value) { return id !== actorId || (actorManage && value !== PermissionFlagsBits.Administrator); } },
     roles: { highest: pos(position), cache: new Map(),
       async add(id) { if (denyRoles) throw new Error('Discord unavailable'); mutations.push(['add', id]); this.cache.set(id, guild.roles.cache.get(id)); },
       async remove(id) { if (denyRoles) throw new Error('Discord unavailable'); mutations.push(['remove', id]); this.cache.delete(id); },
@@ -344,4 +345,14 @@ test('delegated recovery drops a pending role change after staff access is revok
   await new AllowedRoleService(logger).reconcile(m.guild);
   assert.ok(!m.target.roles.cache.has(roleId));
   assert.equal(Object.keys((await service.read(m.guild)).pending).length, 0);
+});
+
+test('admin can assign configured roles above their rank while bot restrictions still apply', async () => {
+  const m = mock(), service = new AllowedRoleService(logger);
+  m.actor.permissions.has = value => value === PermissionFlagsBits.Administrator;
+  m.actor.roles.highest = pos(1);
+  await service.change(m.guild, action('admin1', 'give'));
+  assert.ok(m.target.roles.cache.has(roleId));
+  m.guild.roles.cache.get(roleId).editable = false;
+  await assert.rejects(service.change(m.guild, action('admin2', 'remove')), RoleInputError);
 });

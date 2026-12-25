@@ -1,3 +1,4 @@
+import { hasGuildBypass } from '../../utils/guildAccess.js';
 import { SlashCommandBuilder } from 'discord.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import { PRIVATE_MODERATION_REPLY, confirmModerationAction } from '../../utils/moderationConfirmation.js';
@@ -24,7 +25,7 @@ export default {
 
     async execute(interaction, config, client) {
         await ModerationService.assertModerationCommandAccess(interaction.member);
-        await ModerationService.assertWeeklyLimit(interaction.guildId, interaction.user.id, 'ban');
+        if (!hasGuildBypass(interaction)) await ModerationService.assertWeeklyLimit(interaction.guildId, interaction.user.id, 'ban');
 
         const user = interaction.options.getUser("target");
         const reason = interaction.options.getString("reason") || "No reason provided";
