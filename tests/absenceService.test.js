@@ -232,7 +232,7 @@ test('request and approved role delivery recover after restart', async () => {
 });
 
 test('listed absence ranks may request without Manage Server, never self-approve', async () => {
-  for (const id of ['1584406989474365500', '1536865838257410119']) {
+  for (const id of ['1584402962455724052', '1584406989474365500', '1536865838257410119']) {
     const m = fixture(), s = m.service();
     m.ordinary.roles.cache.set(id, {});
     await s.request(m.guild, m.other, '42', 3600000, 'away');
