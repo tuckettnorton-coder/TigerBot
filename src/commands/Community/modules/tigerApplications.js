@@ -1,5 +1,5 @@
 import { isGuildAdmin } from '../../../utils/guildAccess.js';
-import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits, StringSelectMenuBuilder } from 'discord.js';
+import { CheckboxGroupBuilder, LabelBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits, StringSelectMenuBuilder } from 'discord.js';
 
 const LEGACY_CONFIG = {
   staff: { label:'Staff', prefix:'STAFF', questions:[
@@ -208,10 +208,10 @@ export async function authorized(i){return Boolean(i.memberPermissions?.has(Perm
 async function disableReview(client,a){const ch=await client.channels.fetch(PENDING).catch(()=>null),ids=a.pendingMessageIds||[];if(!ch?.isTextBased()||!ids.length)return;for(const id of ids){const m=await ch.messages.fetch(id).catch(()=>null);if(m)await m.delete().catch(()=>{})}}
 async function sendFinal(client,a,chId,status){const ch=await client.channels.fetch(chId).catch(()=>null);if(!ch?.isTextBased())throw new Error('Final application channel unavailable; pending files retained.');await postApplication(client,ch,a,status);}
 export async function processReview(client,i,a,action,reason){
-  const respond=async(content)=>i.deferred||i.replied?i.editReply({content,embeds:[],components:[]}):i.reply({content,ephemeral:true});
+  const respond=async(content)=>i.isModalSubmit()?i.followUp({content,ephemeral:true}):i.deferred||i.replied?i.editReply({content,embeds:[],components:[]}):i.reply({content,ephemeral:true});
   if(!APP_CONFIG[a.type])return respond('This application type is no longer available.');
   if(a.status!=='pending')return respond('This application has already been processed.');
-const guild=await client.guilds.fetch(a.guildId).catch(()=>null),member=guild?await guild.members.fetch(a.userId).catch(()=>null):null;if(action==='accept'){if(!member)return respond('The applicant is no longer in the server. The application remains pending.');const role=guild.roles.cache.get(a.type==='builder'?BUILDER_ROLE:STAFF_ROLE),me=guild.members.me||await guild.members.fetchMe().catch(()=>null);if(!role)return respond('The required staff role was not found. The application remains pending.');if(!me?.permissions.has(PermissionFlagsBits.ManageRoles))return respond('I do not have Manage Roles permission. The application remains pending.');if(role.position>=me.roles.highest.position)return respond('The staff role is not below my highest role. The application remains pending.');try{await member.roles.add(role)}catch(e){return respond('Role assignment failed: '+e.message+'. The application remains pending.')}a.status='approved';a.reviewedBy=i.user.id;a.reviewReason=reason;a.reviewedAt=Date.now();await saveApplication(client,a);await respond('Application accepted and the required role was assigned.');await sendFinal(client,a,ACCEPTED,'🟢 Accepted');await disableReview(client,a);await member.user.send({embeds:[new EmbedBuilder().setTitle('🎉 Application Accepted').setDescription('Congratulations! Your **'+APP_CONFIG[a.type].label+' Application** has been accepted.\n\n**Accepted By:** <@'+i.user.id+'>\n**Reason:** '+reason)]}).catch(()=>{})}else{a.status='denied';a.reviewedBy=i.user.id;a.reviewReason=reason;a.reviewedAt=Date.now();a.cooldownUntil=Date.now()+COOLDOWN;await saveApplication(client,a);await client.db.set(ck(a.guildId,a.userId,a.type),a.cooldownUntil);await respond('Application denied and the 14-day cooldown was started.');await sendFinal(client,a,DENIED,'🔴 Denied');await disableReview(client,a);const u=await client.users.fetch(a.userId).catch(()=>null);await u?.send({embeds:[new EmbedBuilder().setTitle('Application Update').setDescription('Your **'+APP_CONFIG[a.type].label+' Application** has been denied.\n\n**Denied By:** <@'+i.user.id+'>\n**Reason:** '+reason+'\n\nYou may apply for '+APP_CONFIG[a.type].label+' again after:\n**'+formatDate(a.cooldownUntil)+'**\n\nYou are still allowed to apply for the other positions during this cooldown.')]}).catch(()=>{})}}
+const guild=await client.guilds.fetch(a.guildId).catch(()=>null),member=guild?await guild.members.fetch(a.userId).catch(()=>null):null;if(action==='accept'){if(!member)return respond('The applicant is no longer in the server. The application remains pending.');const role=guild.roles.cache.get(a.type==='builder'?BUILDER_ROLE:STAFF_ROLE),me=guild.members.me||await guild.members.fetchMe().catch(()=>null);if(!role)return respond('The required staff role was not found. The application remains pending.');if(!me?.permissions.has(PermissionFlagsBits.ManageRoles))return respond('I do not have Manage Roles permission. The application remains pending.');if(role.position>=me.roles.highest.position)return respond('The staff role is not below my highest role. The application remains pending.');try{await member.roles.add(role)}catch(e){return respond('Role assignment failed: '+e.message+'. The application remains pending.')}a.status='approved';a.reviewedBy=i.user.id;a.reviewReason=reason;a.reviewedAt=Date.now();await saveApplication(client,a);if(!i.isModalSubmit())await respond('Application accepted and the required role was assigned.');await sendFinal(client,a,ACCEPTED,'🟢 Accepted');await disableReview(client,a);await member.user.send({embeds:[new EmbedBuilder().setTitle('🎉 Application Accepted').setDescription('Congratulations! Your **'+APP_CONFIG[a.type].label+' Application** has been accepted.\n\n**Accepted By:** <@'+i.user.id+'>\n**Reason:** '+reason)]}).catch(()=>{})}else{a.status='denied';a.reviewedBy=i.user.id;a.reviewReason=reason;a.reviewedAt=Date.now();a.cooldownUntil=Date.now()+COOLDOWN;await saveApplication(client,a);await client.db.set(ck(a.guildId,a.userId,a.type),a.cooldownUntil);if(!i.isModalSubmit())await respond('Application denied and the 14-day cooldown was started.');await sendFinal(client,a,DENIED,'🔴 Denied');await disableReview(client,a);const u=await client.users.fetch(a.userId).catch(()=>null);await u?.send({embeds:[new EmbedBuilder().setTitle('Application Update').setDescription('Your **'+APP_CONFIG[a.type].label+' Application** has been denied.\n\n**Denied By:** <@'+i.user.id+'>\n**Reason:** '+reason+'\n\nYou may apply for '+APP_CONFIG[a.type].label+' again after:\n**'+formatDate(a.cooldownUntil)+'**\n\nYou are still allowed to apply for the other positions during this cooldown.')]}).catch(()=>{})}}
 async function findById(client,guildId,id){if(guildId)return getApplication(client,guildId,id);for(const g of client.guilds.cache.values()){const a=await getApplication(client,g.id,id);if(a)return a}return null}
 export async function handleButton(i,client){const p=i.customId.split(':'),action=p[1],v=p[2];if(action==='public')return handlePublicApplication(i,client,v);let a;if(action==='start'){await i.deferUpdate();try{const guildId=p[3]||i.guildId;a=await getActive(client,guildId,i.user.id,v);if(!a)return i.editReply({content:'This application is no longer active. Please use the public panel again.',embeds:[],components:[]});await beginApplication(client,a);return i.editReply({embeds:[new EmbedBuilder().setTitle(APP_CONFIG[a.type].label+' Application Started').setDescription('Your timer started now. Your first question is below.')],components:[]})}catch(e){return i.editReply({content:'❌ I could not start the application: '+e.message,embeds:[],components:[]}).catch(()=>{})}}a=await findById(client,i.guildId,v);if(!a||!APP_CONFIG[a.type])return i.reply({content:'Application not found or no longer available.',ephemeral:true});if((action==='accept'||action==='deny')&&!await authorized(i))return i.reply({content:'You do not have permission to manage applications.',ephemeral:true});if(i.user.id!==a.userId&&(action!=='accept'&&action!=='deny'))return i.reply({content:'This application does not belong to you.',ephemeral:true});if(action==='cancelintro'){await cancelApplication(client,a);return i.update({embeds:[new EmbedBuilder().setTitle('Application Cancelled').setDescription('Your application was cancelled.')],components:[]})}if(action==='cancel'){const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('tigerapp:yescancel:'+a.id).setLabel('Yes, Cancel').setEmoji('✅').setStyle(ButtonStyle.Danger),new ButtonBuilder().setCustomId('tigerapp:continue:'+a.id).setLabel('Continue Application').setEmoji('↩️').setStyle(ButtonStyle.Secondary));return i.update({embeds:[new EmbedBuilder().setTitle('Cancel Application?').setDescription('Are you sure you want to cancel your application?\n\nAll answers you have provided will be discarded.')],components:[row]})}if(action==='yescancel'){await cancelApplication(client,a);return i.update({embeds:[new EmbedBuilder().setTitle('Application Cancelled').setDescription('Your application was cancelled. All answers were discarded.')],components:[]})}if(action==='continue'){if(a.status==='completed')return sendCompletion(client,a);return i.update({embeds:[new EmbedBuilder().setTitle(APP_CONFIG[a.type].label+' Application').setDescription('**Question '+(a.currentQuestion+1)+' / '+questionsFor(a).length+'**\n\n'+questionsFor(a)[a.currentQuestion])],components:[cancelButton(a.id)]})}if(action==='submit'){
   if(a.status!=='completed')return i.reply({content:'This application is not ready to be submitted.',ephemeral:true});
@@ -227,5 +227,54 @@ export async function handleButton(i,client){const p=i.customId.split(':'),actio
   }catch(e){
     return i.editReply({content:'❌ I could not submit your application: '+e.message});
   }
-}if(action==='accept'||action==='deny'){const modal=new ModalBuilder().setCustomId('tigerapp:reason:'+action+':'+a.id).setTitle(action==='accept'?'Accept Application':'Deny Application');modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('reason').setLabel(action==='accept'?'Why are you accepting this application?':'Why are you denying this application?').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(500)));return i.showModal(modal)}}
-export async function handleModal(i,client){if(!i.customId.startsWith('tigerapp:reason:'))return false;const p=i.customId.split(':'),action=p[2],id=p[3],a=await getApplication(client,i.guildId,id);if(!a||!APP_CONFIG[a.type]||a.status!=='pending')return i.reply({content:'This application is no longer pending.',ephemeral:true}).then(()=>true);if(!await authorized(i))return i.reply({content:'You do not have permission to manage applications.',ephemeral:true}).then(()=>true);const reason=i.fields.getTextInputValue('reason').trim();a.reviewDraft={action,reason,reviewerId:i.user.id,createdAt:Date.now(),confirmInteractionToken:i.token};await saveApplication(client,a);const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('tigerapp:confirm:'+a.id).setLabel(action==='accept'?'Confirm Accept':'Confirm Deny').setEmoji(action==='accept'?'✅':'❌').setStyle(action==='accept'?ButtonStyle.Success:ButtonStyle.Danger),new ButtonBuilder().setCustomId('tigerapp:reviewcancel:'+a.id).setLabel('Cancel').setEmoji('↩️').setStyle(ButtonStyle.Secondary));await i.reply({embeds:[new EmbedBuilder().setTitle(action==='accept'?'Confirm Acceptance':'Confirm Denial').setDescription('**Applicant:** <@'+a.userId+'>\n\n**Position:** '+APP_CONFIG[a.type].label+'\n\n**Reason:** '+reason+(action==='deny'?'\n\n**Cooldown:** 14 days':''))],components:[row],ephemeral:true});return true}
+}
+  if(action==='accept'||action==='deny'){
+    if(a.status!=='pending')return i.reply({content:'This application is no longer pending.',ephemeral:true});
+    const accept=action==='accept';
+    const modal=new ModalBuilder()
+      .setCustomId('tigerapp:review:'+action+':'+a.id)
+      .setTitle((accept?'Accept ':'Deny ')+APP_CONFIG[a.type].label+' Application')
+      .addLabelComponents(
+        new LabelBuilder().setLabel(accept?'Acceptance reason':'Denial reason')
+          .setDescription((a.username||a.userId)+' • '+a.id)
+          .setTextInputComponent(new TextInputBuilder().setCustomId('reason')
+            .setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(500)),
+        new LabelBuilder().setLabel('Confirm decision')
+          .setDescription(accept?'The applicant will receive the team role.':'The applicant must wait 14 days to reapply for this position.')
+          .setCheckboxGroupComponent(new CheckboxGroupBuilder().setCustomId('confirm')
+            .setRequired(true).setMinValues(1).setMaxValues(1)
+            .addOptions({label:accept?'Accept this application':'Deny this application',value:action}))
+      );
+    return i.showModal(modal);
+  }
+}
+
+const activeReviews=new Set();
+export async function handleModal(i,client){
+  if(i.customId.startsWith('tigerapp:reason:'))
+    return i.reply({content:'Please reopen the application to confirm your decision.',ephemeral:true});
+  if(!i.customId.startsWith('tigerapp:review:'))return false;
+  const [,,action,id]=i.customId.split(':');
+  const error=content=>i.followUp({content,ephemeral:true});
+  await i.deferUpdate();
+  const key=k(i.guildId,id);
+  if(activeReviews.has(key))return error('Another review is in progress.');
+  activeReviews.add(key);
+  try{
+    if(!await authorized(i))return await error('You do not have permission to manage applications.');
+    const reason=i.fields.getTextInputValue('reason').trim();
+    if(!reason||!['accept','deny'].includes(action)||i.fields.getCheckboxGroup('confirm')?.[0]!==action)
+      return await error('Please reopen the application, enter a reason and confirm your decision.');
+    const a=await getApplication(client,i.guildId,id);
+    if(!a||!APP_CONFIG[a.type]||a.status!=='pending')
+      return await error('This application is no longer pending.');
+    a.reviewDraft=null;
+    await processReview(client,i,a,action,reason);
+    return true;
+  }catch(e){
+    // The original message is the public review panel. Never edit it with private errors.
+    await error('Application system error: '+e.message).catch(()=>{});
+  }finally{
+    activeReviews.delete(key);
+  }
+}
