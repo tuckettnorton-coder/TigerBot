@@ -22,7 +22,9 @@ export default {
 
     await interaction.deferReply({ ephemeral: true });
     try {
-      await interaction.channel.send(publicStaffPanel());
+      await interaction.channel.send(publicStaffPanel(
+        interaction.guild.iconURL({ size: 256 }) ?? interaction.client.user.displayAvatarURL({ size: 256 })
+      ));
       await interaction.editReply('✅ Staff application panel posted. Members can choose Helper or Builder/Digger.');
     } catch (error) {
       await interaction.editReply('❌ I could not post the staff application panel: ' + error.message).catch(() => {});
