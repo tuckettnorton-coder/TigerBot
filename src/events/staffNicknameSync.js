@@ -1,7 +1,13 @@
 import { logger } from '../utils/logger.js';
 
-// Only these Tiger Market roles are managed. Discord role hierarchy
-// decides precedence between assigned roles, including across staff sections.
+// LOA temporarily overrides rank without changing the normal hierarchy cutoff.
+const LOA_ROLE_ID = '1584366241689239632';
+const LOA = 'LOA';
+
+function hasLoaNickname(member) {
+  return member.guild.roles.cache.has(LOA_ROLE_ID) && member.nickname?.startsWith(LOA + ' | ');
+}
+
 export const STAFF_NICKNAME_RANKS = Object.freeze([
   ['1584367040930517205', 'Sr Admin'],
   ['1526333765633441943', 'Admin'],
@@ -22,6 +28,7 @@ export const STAFF_NICKNAME_RANKS = Object.freeze([
 ].map(Object.freeze));
 
 export function getStaffNicknameRank(member) {
+  if (member?.roles?.cache?.has(LOA_ROLE_ID)) return LOA;
   let highestRole = null;
   let highestRank = null;
   for (const [id, rank] of STAFF_NICKNAME_RANKS) {
@@ -64,7 +71,7 @@ export function registerStaffNicknameSync(client, log = logger) {
   const guildScans = new Map();
 
   function isTargetGuild(guild) {
-    return STAFF_NICKNAME_RANKS.some(([id]) => guild.roles.cache.has(id));
+    return guild.roles.cache.has(LOA_ROLE_ID) || STAFF_NICKNAME_RANKS.some(([id]) => guild.roles.cache.has(id));
   }
 
   // Serialise writes per member and re-read current cached state at execution
@@ -74,9 +81,11 @@ export function registerStaffNicknameSync(client, log = logger) {
     const previous = pending.get(key) ?? Promise.resolve();
     const task = previous.then(async () => {
       const current = member.guild.members.cache.get(member.id);
-      if (!current || current.user.bot || hasHigherStaffRole(current)) return 'skipped';
+      if (!current || current.user.bot) return 'skipped';
 
       const rank = getStaffNicknameRank(current);
+      // Restore the next rank even for normally exempt members leaving LOA.
+      if (rank !== LOA && !hasLoaNickname(current) && hasHigherStaffRole(current)) return 'skipped';
       if (!rank && !clearFormerRank) return 'skipped';
       // User.displayName is the profile display name, NEVER GuildMember.displayName
       // (which would return a nickname). Discord falls back to username if no
@@ -115,8 +124,11 @@ export function registerStaffNicknameSync(client, log = logger) {
       }
       const counts = { updated: 0, unchanged: 0, skipped: 0, blocked: 0, failed: 0 };
       for (const member of members.values()) {
-        if (member.user.bot || hasHigherStaffRole(member) || !getStaffNicknameRank(member)) continue;
-        const result = await enqueue(member);
+        if (member.user.bot) continue;
+        // Also reconcile LOA removals that happened while the bot was offline.
+        const formerLoa = hasLoaNickname(member);
+        if (!formerLoa && !getStaffNicknameRank(member)) continue;
+        const result = await enqueue(member, formerLoa);
         counts[result]++;
       }
       log.info(`Staff nickname sync for guild ${guild.id}: ${counts.updated} updated, ${counts.unchanged} already correct, ${counts.blocked} blocked, ${counts.failed} failed.`);
