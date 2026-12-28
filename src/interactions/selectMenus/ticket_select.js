@@ -1,7 +1,7 @@
 import { hasGuildBypass } from '../../utils/guildAccess.js';
 import { ActionRowBuilder, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle, StringSelectMenuBuilder, StringSelectMenuOptionBuilder } from 'discord.js';
 import { TICKET_TYPES } from '../../config/ticketTypes.js';
-import { createTicketChannel, logTicket, findOpenTicketsOfType, formatTicketLimitMessage, MAX_OPEN_TICKETS_PER_TYPE } from '../../services/ticketService.js';
+import { createTicketChannel, logTicket, findOpenTicketsOfType, formatTicketLimitMessage, ticketLimit } from '../../services/ticketService.js';
 import { registerTicketEphemeral, clearTicketEphemeralLater, ticketCancelRow } from '../../utils/ticketEphemeral.js';
 import { loadPaidAdPrices } from '../../utils/paidAdPricing.js';
 import { startBuildingDraft } from '../../utils/buildingDrafts.js';
@@ -46,7 +46,7 @@ export default { name:'ticket_select', async execute(interaction) {
     // Reset the public panel immediately after the selection, before opening
     // any modal or sending the next-step ephemeral menu.
     await resetMainTicketMenu(interaction);
-    const openTickets=hasGuildBypass(interaction) ? [] : await findOpenTicketsOfType(interaction.guild,interaction.user.id,typeId); if(openTickets.length>=MAX_OPEN_TICKETS_PER_TYPE)return interaction.reply({content:formatTicketLimitMessage(typeId,openTickets),ephemeral:true});
+    const openTickets=hasGuildBypass(interaction) ? [] : await findOpenTicketsOfType(interaction.guild,interaction.user.id,typeId); if(openTickets.length>=ticketLimit(typeId))return interaction.reply({content:formatTicketLimitMessage(typeId,openTickets),ephemeral:true});
     if(typeId==='shulker_service'){
       const { startShulkerDraft } = await import('../../utils/shulkerDrafts.js');
       const { primaryShulkerRow } = await import('./shulker_service.js');
