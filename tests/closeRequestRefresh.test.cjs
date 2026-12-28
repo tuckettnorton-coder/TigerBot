@@ -184,9 +184,21 @@ function interaction(ch,member,message){return {channel:ch,member,message,user:{
  assert.equal(digging.filter(r=>r.channel).length,3);
  assert.equal(digging.filter(r=>r.existing).length,1);
  assert.equal(batch[0].channel.parentId,digging[0].channel.parentId);
- const spawners=await Promise.all(['buy','sell','buy','sell'].map(trade=>create('buying_selling_spawners',user,{buy_or_sell:trade})));
- assert.equal(spawners.filter(r=>r.channel).length,3);
- assert.equal(spawners.filter(r=>r.existing).length,1);
+ const tradeTicket=(mob,trade='buy',member=user)=>create('buying_selling_spawners',member,{spawner_type:mob,buy_or_sell:trade,amount:'3'});
+ const [first,duplicate]=await Promise.all([tradeTicket('skeleton'),tradeTicket('skeleton','sell')]);
+ assert(first.channel);
+ assert.equal(duplicate.existing,first.channel);
+ assert(duplicate.limitMessage.includes(`<#${first.channel.id}>`));
+ first.channel.name='renamed';
+ assert.equal((await tradeTicket('skeleton')).existing,first.channel);
+ assert((await tradeTicket('skeleton','sell',{...user,id:otherOwner})).channel);
+ for(const mob of ['pig','cow','irongolem','creeper','blaze','zombifiedpiglin']) {
+   assert((await tradeTicket(mob)).channel);
+ }
+ assert.equal((await service.findOpenTicketsOfType(guild,owner,'buying_selling_spawners')).length,7);
+ assert.match((await tradeTicket('anothermob')).limitMessage,/7 open spawner tickets/);
+ guild.channels.cache.delete(first.channel.id);
+ assert((await tradeTicket('skeleton','sell')).channel);
  const support=await Promise.all(Array.from({length:4},()=>create('support')));
  assert.equal(support.filter(r=>r.channel).length,3);
  assert.equal(support.filter(r=>r.existing).length,1);
@@ -209,7 +221,7 @@ function interaction(ch,member,message){return {channel:ch,member,message,user:{
  assert((await create('building_services')).existing);
  guild.channels.fetch=async()=>{throw Error('fetch failed')};
  await assert.rejects(create('building_services'),/fetch failed/);
- console.log('PASS: three tickets per service, fourth blocked, shared category isolation, separate owners, concurrent submissions, renamed/legacy tickets and reopened slots');
+ console.log('PASS: seven unique spawner tickets across buys and sells, three per other service, fourth blocked, shared category isolation, separate owners, concurrent submissions, renamed/legacy tickets and reopened slots');
  console.log('PASS: manual/legacy close-request protection, concurrent close protection, integrated spawner price replacement, 24-hour timer, cancelled quotes, stale buttons and posting failure');
  console.log('PASS: slash/button refresh, new deadline, legacy panel lookup, concurrent refreshes, expired timer protection, stale buttons, cancellation and failed posting');
 })().catch(e=>{console.error(e);process.exitCode=1;});

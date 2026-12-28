@@ -75,6 +75,10 @@ export function isStaffForTicket(member, ticket) {
   return staffRoles.some((role) => member.roles.cache.has(role.id));
 }
 
+function originalTicketName(channel) {
+  return String(channel.topic || '').match(/This is the start of the #(.+?) private channel\./)?.[1] || channel.name;
+}
+
 export function getTicketFromChannel(channel) {
   if (!channel || channel.type !== ChannelType.GuildText) return null;
   const categoryName = channel.parent?.name || null;
@@ -82,7 +86,7 @@ export function getTicketFromChannel(channel) {
   // category alone cannot identify the ticket type. Use the channel prefix
   // first, then fall back to the category for older/other ticket channels.
   const explicitType = String(channel.topic || '').match(/\| Ticket service:\s*([a-z_]+)/)?.[1];
-  const originalName = String(channel.topic || '').match(/This is the start of the #(.+?) private channel\./)?.[1] || channel.name;
+  const originalName = originalTicketName(channel);
   const code = channel.name.match(/-(\d{4})$/)?.[1] || originalName.match(/-(\d{4})$/)?.[1] || null;
   const typeFromChannelName =
     TICKET_TYPES[explicitType] ? explicitType :
@@ -214,6 +218,11 @@ function ticketName(user, code, ticket, answers = {}) {
 }
 
 export const MAX_OPEN_TICKETS_PER_TYPE = 3;
+const SPAWNER_SERVICE = 'buying_selling_spawners';
+export function ticketLimit(typeId) {
+  return typeId === SPAWNER_SERVICE ? 7 : MAX_OPEN_TICKETS_PER_TYPE;
+}
+
 const ticketCreationLocks = new Map();
 
 // Count by service, not category: building and digging share a category.
@@ -237,8 +246,12 @@ export async function findOpenTicketsOfType(guild, userId, typeId) {
 }
 
 export function formatTicketLimitMessage(typeId, openTickets) {
-  const label = TICKET_TYPES[typeId].label;
-  return `❌ You can have up to **${MAX_OPEN_TICKETS_PER_TYPE} open tickets** of type **${label}**. Close tickets until fewer than ${MAX_OPEN_TICKETS_PER_TYPE} are open.\nOpen tickets: ${openTickets.slice(0, MAX_OPEN_TICKETS_PER_TYPE).map(channel => `<#${channel.id}>`).join(', ')}`;
+  const limit = ticketLimit(typeId);
+  const links = openTickets.slice(0, limit).map(channel => `<#${channel.id}>`).join(', ');
+  const rule = typeId === SPAWNER_SERVICE
+    ? `You can have **${limit} open spawner tickets**, one per spawner type.`
+    : `You can have up to **${limit} open tickets** of type **${TICKET_TYPES[typeId].label}**.`;
+  return `❌ ${rule} Close an open ticket before creating another.\nOpen tickets: ${links}`;
 }
 
 function buildWelcomeText(guild, template, user, fallback) {
@@ -290,7 +303,16 @@ async function createTicketChannelUnlocked({ guild, user, typeId, answers = {}, 
     if (amount < minimum) throw new Error(message);
   }
   const openTickets = bypass ? [] : await findOpenTicketsOfType(guild, user.id, typeId);
-  if (openTickets.length >= MAX_OPEN_TICKETS_PER_TYPE) {
+  if (typeId === SPAWNER_SERVICE) {
+    // The topic keeps the original mob-quantity-trade-code name after staff renames.
+    const mob = cleanChannelPart(answers.spawner_type || answers.what_type_of_spawner, '');
+    if (!mob) throw new Error('Please select a spawner type.');
+    const existing = openTickets.find(channel => originalTicketName(channel)?.startsWith(`${mob}-`));
+    if (existing) {
+      return { existing, limitMessage: `❌ You already have a ticket for this spawner type: <#${existing.id}>. Buying and selling share the same limit. Close it first or choose another type.` };
+    }
+  }
+  if (openTickets.length >= ticketLimit(typeId)) {
     return { existing: openTickets[0], limitMessage: formatTicketLimitMessage(typeId, openTickets) };
   }
   const category = ticket.categoryId
