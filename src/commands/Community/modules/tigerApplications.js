@@ -1,4 +1,7 @@
 import { isGuildAdmin } from '../../../utils/guildAccess.js';
+import {
+  ContainerBuilder, MessageFlags, SectionBuilder, SeparatorBuilder, TextDisplayBuilder, ThumbnailBuilder,
+} from 'discord.js';
 import { Routes, CheckboxGroupBuilder, LabelBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits, StringSelectMenuBuilder } from 'discord.js';
 
 const LEGACY_CONFIG = {
@@ -178,7 +181,7 @@ function cancelButton(id){return new ActionRowBuilder().addComponents(new Button
 function introEmbed(t){return new EmbedBuilder().setTitle(APP_CONFIG[t].label+' Application').setDescription('Welcome to the application. You will be asked a series of questions through DM. Please answer every question honestly and completely. You can cancel your application at any time.').setFooter({text:'Click Start Application when you are ready.'})}
 async function sendQuestion(client,a){const u=await client.users.fetch(a.userId),c=APP_CONFIG[a.type];await u.send({embeds:[new EmbedBuilder().setTitle(c.label+' Application').setDescription('**Question '+(a.currentQuestion+1)+' / '+questionsFor(a).length+'**\n\n'+questionsFor(a)[a.currentQuestion]+'\n\nPlease send your answer as your next DM message. You may attach photos or other files with or without text.')],components:[cancelButton(a.id)]})}
 async function sendCompletion(client,a){const u=await client.users.fetch(a.userId);await u.send({embeds:[new EmbedBuilder().setTitle('Application Complete').setDescription('You have completed all questions. Please submit your application when you are ready.')],components:[submitButtons(a.id)]})}
-export function publicStaffPanel() {
+export function publicStaffPanel(iconURL) {
   const menu = new StringSelectMenuBuilder()
     .setCustomId('tigerapp:select')
     .setPlaceholder('Choose an application')
@@ -188,12 +191,38 @@ export function publicStaffPanel() {
       { label: 'Helper', value: 'staff', description: 'Apply to join the staff team', emoji: '🛡️' },
       { label: 'Builder/Digger', value: 'builder', description: 'Apply to join the builder and digger team', emoji: '🛠️' },
     );
-  return {
-    embeds: [new EmbedBuilder()
-      .setTitle('Tiger Market | Staff Applications')
-      .setDescription('Interested in joining our team? Select Helper or Builder/Digger below to start your application through DM. Please answer every question honestly and provide detailed answers where appropriate. Your application will be reviewed by the appropriate staff members.')],
-    components: [new ActionRowBuilder().addComponents(menu)],
-  };
+  const panel = new ContainerBuilder().setAccentColor(0xf5b900);
+  const heading = new TextDisplayBuilder().setContent('# 🚀 Join the Tiger Market Team');
+  if (iconURL) {
+    panel.addSectionComponents(new SectionBuilder()
+      .addTextDisplayComponents(heading)
+      .setThumbnailAccessory(new ThumbnailBuilder().setURL(iconURL)));
+  } else {
+    panel.addTextDisplayComponents(heading);
+  }
+
+  panel
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(
+      "We're looking for active Helpers and Builders/Diggers to welcome new members, answer questions, and bring DonutSMP projects to life."
+    ))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent([
+      '**What we look for**',
+      '• **Activity** — Spend time in Tiger Market chats and voice channels.',
+      '• **Community knowledge** — Know our rules and how our services work.',
+      '• **Professionalism** — Be patient, respectful, and helpful.',
+      '',
+      '**What to expect**',
+      '• Senior staff review applications. Allow **1–5 days** depending on how many we receive.',
+      '• **Helpers** volunteer their time. **Builders/Diggers** follow Tiger Market’s project and payment rules.',
+      '• **Do not ping staff to check your application.** Doing so will result in an immediate denial.',
+      '',
+      'Choose **Helper** or **Builder/Digger** below, then check your DMs to apply.',
+    ].join('\n')))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addActionRowComponents(new ActionRowBuilder().addComponents(menu));
+
+  return { flags: MessageFlags.IsComponentsV2, components: [panel] };
 }
 export async function handlePublicApplication(i, client, type) {
   if (!i.guild || !['staff', 'builder'].includes(type)) {
