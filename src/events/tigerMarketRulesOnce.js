@@ -81,10 +81,13 @@ Help us keep Tiger Market safe, trustworthy, professional, and enjoyable for eve
 
 **Thank you for being part of Tiger Market! 🐯**`;
 
-const OLD_RULES_TEXT = RULES_TEXT
-  .replace('13. Application Check', '13. Staff Application Check')
-  .replace('your staff or builder application.', 'your staff application.');
-const revision = 2;
+const revision = 3;
+const heading = /\b13\s*[.)]\s*(?:staff\s+)?application\s+check\b/i;
+
+function updateCheck(text) {
+  return text.replace(heading, '13. Application Check')
+    .replace(/(43934[^\r\n]*?\byour\s+)staff application\b/i, '$1staff or builder application');
+}
 
 let inFlight = null;
 
@@ -98,14 +101,27 @@ async function saveState(db, state) {
 
 async function findExistingPost(channel, botUserId, savedId) {
   let before;
+  let current;
+  let unrecognized = false;
   for (;;) {
     const page = await channel.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
     const messages = [...page.values()];
-    const existing = messages.find(message => message.author?.id === botUserId &&
-      message.embeds?.length === 1 && (message.embeds[0].description === RULES_TEXT ||
-        ((!savedId || message.id === savedId) && message.embeds[0].description === OLD_RULES_TEXT)));
-    if (existing) return existing;
-    if (messages.length < 100) return null;
+    for (const message of messages) {
+      if (message.author?.id !== botUserId) continue;
+      const description = message.embeds?.[0]?.description ?? '';
+      if (message.id !== savedId && !(/Tiger Market/i.test(description) && /Server Rules/i.test(description))) continue;
+      if (message.embeds?.length !== 1 || !heading.test(description) || !description.includes('43934')) {
+        unrecognized = true;
+        continue;
+      }
+      // A previous startup may have posted a second copy. Prefer the outdated one.
+      if (updateCheck(description) !== description) return message;
+      current ??= message;
+    }
+    if (messages.length < 100) {
+      if (!current && unrecognized) throw new Error('Found a possible rules post but could not identify rule 13 safely.');
+      return current;
+    }
     const oldest = messages.reduce((id, message) =>
       id === null || BigInt(message.id) < BigInt(id) ? message.id : id, null);
     if (!oldest || (before && BigInt(oldest) >= BigInt(before))) {
@@ -115,7 +131,7 @@ async function findExistingPost(channel, botUserId, savedId) {
   }
 }
 
-export function postRulesOnce(client, log = logger) {
+export function postRulesOnce(client, log = logger, verifyLive = false) {
   if (inFlight) return inFlight;
   const operation = (async () => {
     const db = client.db;
@@ -125,7 +141,7 @@ export function postRulesOnce(client, log = logger) {
     }
 
     const marker = await db.getDurable(RULES_POST_KEY, null);
-    if (marker?.state === 'posted' && marker.revision === revision) return { status: 'already-posted', messageId: marker.messageId };
+    if (!verifyLive && marker?.state === 'posted' && marker.revision === revision) return { status: 'already-posted', messageId: marker.messageId };
 
     const channel = await client.channels.fetch(RULES_CHANNEL_ID);
     if (!client.user?.id || channel?.id !== RULES_CHANNEL_ID || !channel.guildId ||
@@ -136,10 +152,8 @@ export function postRulesOnce(client, log = logger) {
     if (!permissions?.has([
       PermissionFlagsBits.ViewChannel,
       PermissionFlagsBits.ReadMessageHistory,
-      PermissionFlagsBits.SendMessages,
-      PermissionFlagsBits.EmbedLinks,
     ])) {
-      throw new Error('Rules channel requires View Channel, Read Message History, Send Messages and Embed Links.');
+      throw new Error('Rules channel requires View Channel and Read Message History.');
     }
 
     const embed = new EmbedBuilder().setColor(0xf59e0b).setDescription(RULES_TEXT);
@@ -160,12 +174,19 @@ export function postRulesOnce(client, log = logger) {
 
     const existing = await findExistingPost(channel, client.user.id, marker?.messageId);
     if (existing) {
-      if (existing.embeds[0].description === OLD_RULES_TEXT) {
+      const original = existing.embeds[0];
+      const description = updateCheck(original.description);
+      if (description !== original.description) {
+        payload.embeds = [{ ...(original.toJSON?.() ?? original), description }];
         try {
-          await existing.edit(payload);
+          const result = await existing.edit(payload);
+          if (result?.embeds?.[0]?.description !== description) {
+            throw new Error(`Discord did not confirm rule 13 on message ${existing.id}.`);
+          }
         } catch (error) {
           // Only replace on a definite edit rejection. A timeout may mean the edit succeeded.
           if (![400, 403].includes(error.status) && error.code !== 10008) throw error;
+          if (existing.content || existing.attachments?.size || existing.components?.length) throw error;
           const replacement = await channel.send({ ...payload, nonce: 'tm-server-rules-v2', enforceNonce: true });
           await saveState(db, { state: 'replacing', oldId: existing.id, messageId: replacement.id });
           return finishReplacement(existing.id, replacement.id);
@@ -174,7 +195,7 @@ export function postRulesOnce(client, log = logger) {
         log.info(`Updated Tiger Market rules message ${existing.id} in place.`);
         return { status: 'edited', messageId: existing.id };
       }
-      await markPosted(existing.id);
+      if (marker?.revision !== revision || marker.messageId !== existing.id) await markPosted(existing.id);
       return { status: 'already-posted', messageId: existing.id };
     }
 
@@ -222,7 +243,8 @@ export default {
   once: true,
   async execute(client) {
     try {
-      await postRulesOnce(client);
+      const result = await postRulesOnce(client, logger, true);
+      logger.info(`Tiger Market rule 13 check in ${RULES_CHANNEL_ID}: ${result.status} (${result.messageId ?? 'no matching message'}).`);
     } catch (error) {
       logger.warn(`Tiger Market rules panel was not completed: ${error.message}`);
     }
