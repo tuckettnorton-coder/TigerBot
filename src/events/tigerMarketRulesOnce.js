@@ -64,8 +64,8 @@ Welcome to Tiger Market! Please read and follow all rules to help maintain a saf
 - Pinging staff more than once will result in your ticket being closed.
 - If this occurs in a giveaway claim ticket, your prize will be forfeited.
 
-📝 **13. Staff Application Check**
-- If you have read these rules, enter **43934** when asked in your staff application.
+📝 **13. Application Check**
+- If you have read these rules, enter **43934** when asked in your staff or builder application.
 
 📖 **14. Follow Discord's Terms of Service**
 - https://discord.com/terms
@@ -81,6 +81,11 @@ Help us keep Tiger Market safe, trustworthy, professional, and enjoyable for eve
 
 **Thank you for being part of Tiger Market! 🐯**`;
 
+const OLD_RULES_TEXT = RULES_TEXT
+  .replace('13. Application Check', '13. Staff Application Check')
+  .replace('your staff or builder application.', 'your staff application.');
+const revision = 2;
+
 let inFlight = null;
 
 async function saveState(db, state) {
@@ -91,13 +96,14 @@ async function saveState(db, state) {
   }
 }
 
-async function findExistingPost(channel, botUserId) {
+async function findExistingPost(channel, botUserId, savedId) {
   let before;
   for (;;) {
     const page = await channel.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
     const messages = [...page.values()];
     const existing = messages.find(message => message.author?.id === botUserId &&
-      message.embeds?.some(embed => embed.description === RULES_TEXT));
+      message.embeds?.length === 1 && (message.embeds[0].description === RULES_TEXT ||
+        ((!savedId || message.id === savedId) && message.embeds[0].description === OLD_RULES_TEXT)));
     if (existing) return existing;
     if (messages.length < 100) return null;
     const oldest = messages.reduce((id, message) =>
@@ -119,7 +125,7 @@ export function postRulesOnce(client, log = logger) {
     }
 
     const marker = await db.getDurable(RULES_POST_KEY, null);
-    if (marker?.state === 'posted') return { status: 'already-posted', messageId: marker.messageId };
+    if (marker?.state === 'posted' && marker.revision === revision) return { status: 'already-posted', messageId: marker.messageId };
 
     const channel = await client.channels.fetch(RULES_CHANNEL_ID);
     if (!client.user?.id || channel?.id !== RULES_CHANNEL_ID || !channel.guildId ||
@@ -136,11 +142,39 @@ export function postRulesOnce(client, log = logger) {
       throw new Error('Rules channel requires View Channel, Read Message History, Send Messages and Embed Links.');
     }
 
-    // Recover an already-published matching panel if the final database write
-    // failed or the persistent store was moved. Never delete existing messages.
-    const existing = await findExistingPost(channel, client.user.id);
+    const embed = new EmbedBuilder().setColor(0xf59e0b).setDescription(RULES_TEXT);
+    const payload = { embeds: [embed], allowedMentions: { parse: [] } };
+    const markPosted = messageId => saveState(db, { state: 'posted', revision, channelId: RULES_CHANNEL_ID, messageId });
+
+    // Resume cleanup if a restart interrupted a replacement.
+    async function finishReplacement(oldId, newId) {
+      try {
+        await channel.messages.delete(oldId);
+      } catch (error) {
+        if (error.code !== 10008) throw error;
+      }
+      await markPosted(newId);
+      return { status: 'replaced', messageId: newId };
+    }
+    if (marker?.state === 'replacing') return finishReplacement(marker.oldId, marker.messageId);
+
+    const existing = await findExistingPost(channel, client.user.id, marker?.messageId);
     if (existing) {
-      await saveState(db, { state: 'posted', messageId: existing.id, channelId: RULES_CHANNEL_ID });
+      if (existing.embeds[0].description === OLD_RULES_TEXT) {
+        try {
+          await existing.edit(payload);
+        } catch (error) {
+          // Only replace on a definite edit rejection. A timeout may mean the edit succeeded.
+          if (![400, 403].includes(error.status) && error.code !== 10008) throw error;
+          const replacement = await channel.send({ ...payload, nonce: 'tm-server-rules-v2', enforceNonce: true });
+          await saveState(db, { state: 'replacing', oldId: existing.id, messageId: replacement.id });
+          return finishReplacement(existing.id, replacement.id);
+        }
+        await markPosted(existing.id);
+        log.info(`Updated Tiger Market rules message ${existing.id} in place.`);
+        return { status: 'edited', messageId: existing.id };
+      }
+      await markPosted(existing.id);
       return { status: 'already-posted', messageId: existing.id };
     }
 
@@ -152,7 +186,6 @@ export function postRulesOnce(client, log = logger) {
       return { status: 'uncertain' };
     }
 
-    const embed = new EmbedBuilder().setColor(0xf59e0b).setDescription(RULES_TEXT);
     await saveState(db, { state: 'sending', channelId: RULES_CHANNEL_ID, startedAt: Date.now() });
 
     let message;
@@ -174,7 +207,7 @@ export function postRulesOnce(client, log = logger) {
     }
 
     if (!message?.id) throw new Error('Discord did not confirm a message ID; not retrying automatically.');
-    await saveState(db, { state: 'posted', channelId: RULES_CHANNEL_ID, messageId: message.id });
+    await markPosted(message.id);
     log.info(`Tiger Market rules panel posted once in ${RULES_CHANNEL_ID} (${message.id}).`);
     return { status: 'posted', messageId: message.id };
   })().finally(() => {
