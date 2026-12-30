@@ -1,8 +1,18 @@
-import { MessageFlags } from 'discord.js';
+import { ComponentType, MessageFlags } from 'discord.js';
 import { loadPaidAdPrices, savePaidAdPrices, buildPaidAdPriceMessage, parsePaidAdPrice } from '../../utils/paidAdPricing.js';
 import { getUpdateState, setUpdateState } from '../../utils/updateState.js';
 import { upsertUpdateMessage } from '../../utils/updateMessage.js';
 import { PAID_AD_UPDATE_CHANNEL_ID } from '../../commands/Utility/paid-ad-update.js';
+
+const UPDATE_ROLE_ID = '1509956103859867768';
+const PRICE_HEADING = '# 💰 **Tiger Market Advertisement Prices**';
+
+function matchesPricePost(message) {
+  return message.content?.includes(PRICE_HEADING) || message.components?.some(
+    panel => panel.type === ComponentType.Container &&
+      panel.components?.some(item => item.content?.startsWith(PRICE_HEADING))
+  );
+}
 
 export default {
   name: 'paid_ad_update_page2',
@@ -28,8 +38,17 @@ export default {
       await upsertUpdateMessage({
         client,
         channel,
-        content: buildPaidAdPriceMessage(prices),
-        matches: (message) => (message.content || '').includes('# 💰 **Tiger Market Advertisement Prices**'),
+        flags: MessageFlags.IsComponentsV2,
+        components: [
+          {
+            type: ComponentType.Container,
+            accent_color: 0xffc107,
+            components: [{ type: ComponentType.TextDisplay, content: buildPaidAdPriceMessage(prices) }],
+          },
+          { type: ComponentType.TextDisplay, content: `<@&${UPDATE_ROLE_ID}>` },
+        ],
+        allowedMentions: { parse: [], roles: [UPDATE_ROLE_ID] },
+        matches: matchesPricePost,
         previousMessageIds: [current.messageId, state.paidAdPrices?.messageId],
         label: 'paid advertisement prices',
         onSaved: async (message) => {

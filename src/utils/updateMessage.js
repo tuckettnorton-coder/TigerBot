@@ -43,6 +43,7 @@ export async function upsertUpdateMessage({
   channel,
   content,
   components,
+  flags,
   allowedMentions,
   matches,
   previousMessageIds = [],
@@ -55,11 +56,16 @@ export async function upsertUpdateMessage({
   }
   if (typeof matches !== 'function') throw new TypeError('A message matcher is required.');
 
-  const payload = { content };
+  const payload = {};
+  if (content !== undefined) payload.content = content;
+  if (flags !== undefined) payload.flags = flags;
   if (Array.isArray(components)) payload.components = components;
   if (allowedMentions !== undefined) payload.allowedMentions = allowedMentions;
   // Explicit mentions are sent only with a fresh post, not reconciliation edits.
-  const editPayload = allowedMentions === undefined ? payload : { ...payload, allowedMentions: { parse: [] } };
+  const editPayload = { ...payload };
+  if (allowedMentions !== undefined) editPayload.allowedMentions = { parse: [] };
+  // Clear legacy text when converting an existing post to a components-only panel.
+  if (content === undefined && flags !== undefined) editPayload.content = null;
 
   return withUpdatePostLock(channel.id, async () => {
     const candidates = new Map();
