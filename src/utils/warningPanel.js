@@ -5,6 +5,13 @@ import { getGuildConfig } from '../services/config/guildConfig.js';
 import { memberHasModerationCommandAccess } from './permissionGuard.js';
 import { canUsePunishmentCommand } from './punishmentAccess.js';
 
+export function warningDismissButton(openerId) {
+  return new ButtonBuilder()
+    .setCustomId(`warning_dismiss:${openerId}`)
+    .setLabel('Dismiss')
+    .setStyle(ButtonStyle.Secondary);
+}
+
 export async function canUseWarningPanel(interaction, client, openerId = interaction.user.id) {
   if (hasGuildBypass(interaction)) return true;
   if (!interaction.guild || interaction.user.id !== openerId) return false;
@@ -47,5 +54,6 @@ export async function buildWarningPanel(guildId, openerId, targetId = null) {
       new ButtonBuilder().setCustomId(`warning_clear_all:${targetId}:${openerId}`).setLabel('Clear Member Warnings').setStyle(ButtonStyle.Danger),
     );
   }
+  buttons.addComponents(warningDismissButton(openerId));
   return { embeds: [embed], components: [select, buttons], allowedMentions: { parse: [] } };
 }

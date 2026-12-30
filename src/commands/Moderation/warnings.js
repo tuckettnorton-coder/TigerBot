@@ -6,6 +6,19 @@ import { logger } from '../../utils/logger.js';
 import { WarningService } from '../../services/moderation/warningService.js';
 import { ModerationService } from '../../services/moderation/moderationService.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { PRIVATE_MODERATION_REPLY } from '../../utils/moderationConfirmation.js';
+import { warningDismissButton } from '../../utils/warningPanel.js';
+
+async function showWarnings(interaction, embed, row = new ActionRowBuilder()) {
+    const payload = { embeds: [embed], allowedMentions: { parse: [] } };
+    // Prefix commands and previously public acknowledgements cannot be made ephemeral.
+    if (interaction._isPrefixCommand || interaction.ephemeral !== true) {
+        await interaction.user.send(payload);
+        return;
+    }
+    row.addComponents(warningDismissButton(interaction.user.id));
+    await interaction.editReply({ ...payload, components: [row] });
+}
 
 export default {
     data: new SlashCommandBuilder()
@@ -23,7 +36,7 @@ export default {
 
     async execute(interaction, config, client) {
         ModerationService.assertDelegatedPunishmentCommandAccess(interaction, config, PermissionFlagsBits.ModerateMembers);
-        const deferSuccess = await InteractionHelper.safeDefer(interaction);
+        const deferSuccess = await InteractionHelper.safeDefer(interaction, PRIVATE_MODERATION_REPLY);
         if (!deferSuccess) {
             logger.warn(`Warnings interaction defer failed`, {
                 userId: interaction.user.id,
@@ -40,14 +53,10 @@ export default {
         const totalWarns = validWarnings.length;
 
         if (totalWarns === 0) {
-            await InteractionHelper.safeEditReply(interaction, {
-                embeds: [
-                    createEmbed({
-                        title: `Warnings: ${target.tag}`,
-                        description: "This user has no recorded warnings.",
-                    }).setColor(getColor('success')),
-                ],
-            });
+            await showWarnings(interaction, createEmbed({
+                title: `Warnings: ${target.tag}`,
+                description: "This user has no recorded warnings.",
+            }).setColor(getColor('success')));
             return;
         }
 
@@ -96,6 +105,6 @@ export default {
             },
         });
 
-        await InteractionHelper.safeEditReply(interaction, { embeds: [embed], components: [actionRow] });
+        await showWarnings(interaction, embed, actionRow);
     },
 };
