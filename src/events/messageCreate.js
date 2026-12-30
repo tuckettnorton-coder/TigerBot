@@ -53,6 +53,8 @@ function claimMessageOnce(messageId) {
   return true;
 }
 
+// Paused for manual staff moderation. Set true to restore the saved keyword list.
+const MARKETING_KEYWORDS_ENABLED = false;
 const MARKETING_FILTER_CHANNELS = new Set([
   '1504946935197597878',
   '1526319312078372974',
@@ -221,7 +223,7 @@ async function handleBumpOnlyChannel(message) {
 
 export async function handleMarketingFilter(message) {
   if (hasGuildBypass(message)) return false;
-  const matchedWord = findMarketingWord(message.content);
+  const matchedWord = MARKETING_KEYWORDS_ENABLED ? findMarketingWord(message.content) : null;
   const duplicateCharacter = findDuplicateCharacter(message);
   const isDuplicateCharacterViolation =
     Boolean(duplicateCharacter) &&
