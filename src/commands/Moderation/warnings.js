@@ -1,3 +1,4 @@
+import { addHistoryOptions, historyTarget, HISTORY_INPUT_ERROR } from '../../services/historyTarget.js';
 import { getColor } from '../../config/bot.js';
 import { SlashCommandBuilder, PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { createEmbed } from '../../utils/embeds.js';
@@ -21,16 +22,10 @@ async function showWarnings(interaction, embed, row = new ActionRowBuilder()) {
 }
 
 export default {
-    data: new SlashCommandBuilder()
+    data: addHistoryOptions(new SlashCommandBuilder()
         .setName("warnings")
         .setDescription("View all warnings for a user")
-        .addUserOption((o) =>
-            o
-                .setName("target")
-                .setRequired(true)
-                .setDescription("User to check warnings for"),
-        )
-        .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers),
+        .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers), 'target'),
     category: "moderation",
     useDiscordCommandPermissions: true,
 
@@ -46,7 +41,9 @@ export default {
             return;
         }
 
-        const target = interaction.options.getUser("target");
+        const target = historyTarget(interaction, 'target');
+        if (!target) return interaction.editReply({ content: HISTORY_INPUT_ERROR });
+        const label = target.tag || target.username || target.id;
         const guildId = interaction.guildId;
 
         const validWarnings = await WarningService.getWarnings(guildId, target.id);
@@ -54,22 +51,22 @@ export default {
 
         if (totalWarns === 0) {
             await showWarnings(interaction, createEmbed({
-                title: `Warnings: ${target.tag}`,
-                description: "This user has no recorded warnings.",
+                title: `Warnings: ${label}`,
+                description: `User ID: ${target.id}\nThis user has no recorded warnings.`,
             }).setColor(getColor('success')));
             return;
         }
 
         const embed = createEmbed({
-            title: `Warnings: ${target.tag}`,
-            description: `Total Warnings: **${totalWarns}**`,
+            title: `Warnings: ${label}`,
+            description: `User ID: ${target.id}\nTotal Warnings: **${totalWarns}**`,
         }).setColor(getColor('warning'));
 
         const warningFields = validWarnings
             .map((w, i) => {
                 const discordTimestamp = Math.floor(w.timestamp / 1000);
                 return {
-                    name: `[#${i + 1}] Reason: ${w.reason.substring(0, 100)}`,
+                    name: `[#${i + 1}] Reason: ${String(w.reason || 'No reason recorded').slice(0, 100)}`,
                     value: `**Moderator:** <@${w.moderatorId}>\n**Date:** <t:${discordTimestamp}:F> (<t:${discordTimestamp}:R>)`,
                     inline: false,
                 };
@@ -94,7 +91,7 @@ export default {
             guild: interaction.guild,
             event: {
                 action: "Warnings Viewed",
-                target: `${target.tag} (${target.id})`,
+                target: `${label} (${target.id})`,
                 executor: `${interaction.user.tag} (${interaction.user.id})`,
                 reason: `Viewed ${totalWarns} warnings`,
                 metadata: {

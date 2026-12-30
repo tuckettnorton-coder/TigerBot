@@ -1,4 +1,5 @@
-import { tracksStaff } from '../config/staffActivity.js';
+import { BUILDER_TICKET_RANKS } from '../config/ticketTypes.js';
+import { STAFF_STATS_RANKS } from '../config/staffActivity.js';
 import { gzip, gunzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -20,10 +21,10 @@ export function chatWords(content) {
   return words.length >= 2 && words.some(w => /\p{L}/u.test(w)) ? words.join(' ') : '';
 }
 
-export const roles = { staff: '1513634231480483991', builder: '1584402962455724052' };
+export const roles = Object.freeze({ staff: STAFF_STATS_RANKS, builder: BUILDER_TICKET_RANKS });
 export const chats = ['1504946935197597878', '1526319312078372974'];
 export const teamsOf = member => Object.keys(roles).filter(team =>
-  !member?.user?.bot && (team === "staff" ? tracksStaff(member) : member?.roles?.cache?.has(roles[team])));
+  !member?.user?.bot && roles[team].some(id => member?.roles?.cache?.has(id)));
 const boardFor = type => type === 'building_services' ? 'builder' : 'staff';
 const shared = new Set(['message', 'absence', 'voice']);
 const points = new Set(['first','rename','request','close','warn','timeout','kick','ban','banRequest',

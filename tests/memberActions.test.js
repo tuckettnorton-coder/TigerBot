@@ -1,3 +1,4 @@
+import { historyTarget } from '../src/services/historyTarget.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { memberActions, actionPages } from '../src/services/memberActions.js';
@@ -83,5 +84,29 @@ test('all action buttons have unique IDs even when destinations coincide', async
         if (button.label === 'Next') view = result;
       }
     }
+  }
+});
+
+test('history by ID after leaving and by selection after rejoin uses the same guild records', async () => {
+  const id = '123456789012345678';
+  const db = database({
+    ['guild:1:warnings:' + id]: [{ userId: id, timestamp: 100, reason: 'spam' }],
+    moderation_case_1_5: { action: 'Member Kicked', targetUserId: id, caseId: 5, createdAt: 200 },
+  });
+  for (const name of ['user', 'target']) {
+    const lookup = (user, raw) => historyTarget({ options: {
+      getUser: key => key === name ? user : null, getString: key => key === 'user_id' ? raw : null,
+    } }, name);
+    const former = lookup(null, id);
+    const returned = lookup({ id, username: 'newName' }, null);
+    assert.equal(former.id, id);
+    assert.equal(lookup(null, '<@' + id + '>').id, id);
+    assert.equal(lookup(null, 'abc'), null);
+    assert.equal(lookup(null, null), null);
+    assert.equal(lookup(returned, id), null);
+    const rows = await memberActions(db, '1', former.id);
+    assert.equal(rows.length, 2);
+    assert.deepEqual(rows, await memberActions(db, '1', returned.id));
+    assert.deepEqual(await memberActions(db, '2', id), []);
   }
 });

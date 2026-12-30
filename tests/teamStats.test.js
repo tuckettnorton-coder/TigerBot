@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TeamStats, chats, roles, summarize } from '../src/services/teamStats.js';
+import { TeamStats, chats, roles, teamsOf, summarize } from '../src/services/teamStats.js';
 import { openStats, navigate, deduct, requestReset } from '../src/services/teamStatsPanel.js';
 import { moderatorAuditReason, ModerationAuditLogger, MODERATION_LOG_CHANNELS } from '../src/services/moderation/moderationAuditLogger.js';
 import { TICKET_LIFECYCLE_LOG_CHANNEL_ID, ticketLifecycleLogger } from '../src/services/tickets/ticketLifecycleLogger.js';
 
 const a = '111111111111111111', b = '222222222222222222', owner = '333333333333333333';
 function member(id, ...teams) {
-  return { id, displayName: 'User ' + id, user: { id }, roles: { cache: new Set(teams.map(t => roles[t])) } };
+  return { id, displayName: 'User ' + id, user: { id }, roles: { cache: new Set(teams.map(t => roles[t][0])) } };
 }
 function setup() {
   const data = new Map();
@@ -276,13 +276,13 @@ test('personal resets verify current membership twice and isolate the selected t
     deferReply() {}, deferUpdate() {}, editReply: v => payload = v };
   await requestReset(i);
   const customId = payload.components[0].components[0].custom_id;
-  cache.get(a).roles.cache.delete(roles.staff);
+  cache.get(a).roles.cache.delete(roles.staff[0]);
   await navigate({ ...i, customId });
   assert.match(payload.content, /isn't on the Staff Team/);
   await requestReset(i);
   assert.match(payload.content, /isn't on the Staff Team/);
   assert.equal((await book.report('staff')).users.get(a).score, 1);
-  cache.get(a).roles.cache.add(roles.staff);
+  cache.get(a).roles.cache.add(roles.staff[0]);
   await requestReset(i);
   await navigate({ ...i, customId });
   const restored = new TeamStats().book(guild);
@@ -301,4 +301,28 @@ test('personal reset clips only that member’s overlapping voice session', () =
   assert.equal(users.get(a).voice, 5*h);
   assert.equal(users.get(a).score, 0);
   assert.equal(users.get(b).score, 1);
+});
+
+test('each qualifying rank works alone, multiple ranks count once and ping roles alone do not count', async () => {
+  const { guild, cache, stats, book } = setup();
+  assert.equal(new Set(roles.staff).size, 12);
+  assert.equal(new Set(roles.builder).size, 5);
+  const m = cache.get(a);
+  for (const [team, ids] of Object.entries(roles)) {
+    for (const id of ids) {
+      m.roles.cache = new Set([id]);
+      assert.deepEqual(teamsOf(m), [team]);
+      let result;
+      await openStats({ guild, client: guild.client, user: m.user, member: m, id,
+        deferReply() {}, editReply(v) { result = v; } }, team);
+      assert.ok(result.embeds.length);
+    }
+  }
+  m.roles.cache = new Set(['1513634231480483991', '1584402962455724052']);
+  assert.deepEqual(teamsOf(m), []);
+  m.roles.cache = new Set([...roles.staff, ...roles.builder]);
+  assert.deepEqual(teamsOf(m), ['staff', 'builder']);
+  await stats.record(guild, a, 'warn', 'w1');
+  await stats.record(guild, a, 'first', 'build1', { typeId: 'building_services' });
+  for (const team of ['staff','builder']) assert.equal((await book.report(team)).users.get(a).score, 1);
 });

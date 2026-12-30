@@ -8,7 +8,7 @@ const row = (...components) => ({ type: 1, components });
 const button = (custom_id, label, disabled = false, style = 2) => ({ type: 2, custom_id, label, disabled, style });
 const menu = (custom_id, placeholder, options) => row({ type: 3, custom_id, placeholder, options });
 const admin = i => i.memberPermissions?.has(PermissionFlagsBits.Administrator);
-const canReadStats = member => Object.values(roles).some(id => member?.roles?.cache?.has(id));
+const canReadStats = member => teamsOf(member).length > 0;
 const canView = (i, team) => Object.hasOwn(roles, team) && (admin(i) || canReadStats(i.member));
 
 // Track only currently editable ephemeral panels. The journal stays keyed
@@ -91,7 +91,7 @@ export async function requestReset(i) {
 }
 
 export async function openStats(i, team) {
-  if (!i.guild || !canView(i, team)) return privateReply(i, 'Only Staff Team, Build Team and administrators can view team stats.');
+  if (!i.guild || !canView(i, team)) return privateReply(i, 'Only staff ranks, builder ranks and administrators can view team stats.');
   await i.deferReply({ flags: MessageFlags.Ephemeral });
   // Offline members with no activity belong in the rankings too.
   if (i.guild.members.cache.size < i.guild.memberCount) await i.guild.members.fetch().catch(() => {});
