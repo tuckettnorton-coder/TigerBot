@@ -7,6 +7,7 @@ export const rewards = [
   [30, '1517561240208146472']
 ];
 
+const boosterRole = '1531164375472144455';
 const steps = [5, 10, 20, 50, 110, 250, 425, 700, 1050, 1500];
 export const cost = level => steps[level] ?? 15 * (level + 1) ** 2;
 export function floorXP(level) {
@@ -116,7 +117,7 @@ export class TigerLevels {
       if (action === 'chat') {
         if (row.last && time - row.last < 60000) return {};
         row.last = time;
-        row.bonus = (row.bonus || 0) + (member.premiumSinceTimestamp ? amount : 0);
+        row.bonus = (row.bonus || 0) + (member.roles.cache.has(boosterRole) ? amount : 0);
         row.total += amount + Math.floor(row.bonus / 10);
         row.bonus %= 10;
       } else if (action !== 'view') {

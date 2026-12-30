@@ -1,3 +1,7 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { MemoryStorage } from '../src/utils/memoryStorage.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TigerLevels, rewards, floorXP, progress, cost, words } from '../src/services/tigerLevels.js';
@@ -52,7 +56,7 @@ test('all seven milestones seed once, preserve higher progress and restore roles
 test('per-word chat, booster carry, concurrency and persistent cooldown', async () => {
   const {guild, add, bot, db} = fixture();
   const m = add('2');
-  m.premiumSinceTimestamp = 1;
+  m.roles.cache.add('1531164375472144455');
   assert.equal(words('ok yes yes <@123> https://example.org 1234'), 1);
   const msg = { member:m, guild, author:m.user, content:'one two three four five', createdTimestamp:100000 };
   await Promise.all([bot.message(msg),bot.message(msg)]);
@@ -92,4 +96,28 @@ test('four slash commands serialize and deny non-admin edits with private replie
     i.options.getSubcommand = () => name;
     assert.match(await all[2].execute({...i,commandName:'xp'}),/administrators/);
   }
+});
+
+test('exact booster role, stored bonus carry, level roles and cooldown survive a file restart', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'tiger-xp-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const filePath = join(dir, 'levels.json');
+  const { add, guild } = fixture();
+  const m = add('123', 3);
+  const booster = '1531164375472144455';
+  const first = new TigerLevels(new MemoryStorage({ filePath }));
+  m.premiumSinceTimestamp = 1;
+  const base = floorXP(3);
+  assert.equal((await first.update(m, 'chat', 10, 100000)).total, base + 10);
+  m.roles.cache.add(booster);
+  assert.equal((await first.update(m, 'chat', 5, 160000)).total, base + 15);
+  await first.sync(m);
+  m.roles.cache.delete(rewards[1][1]);
+  const second = new TigerLevels(new MemoryStorage({ filePath }));
+  await second.scan(guild);
+  assert.ok(m.roles.cache.has(rewards[1][1]));
+  assert.equal(await second.update(m, 'chat', 5, 219999), undefined);
+  assert.equal((await second.update(m, 'chat', 5, 220000)).total, base + 21);
+  m.roles.cache.delete(booster);
+  assert.equal((await second.update(m, 'chat', 10, 280000)).total, base + 31);
 });
