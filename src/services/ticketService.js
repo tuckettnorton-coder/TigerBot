@@ -633,19 +633,20 @@ export async function closeTicket(channel, actor, reason = 'Ticket close confirm
 
   // Store the transcript behind a button instead of uploading it into the
   // transcripts channel. This keeps the channel message identical to the DM.
-  const transcriptToken = createTranscriptToken(channel.id);
+  const closedAtMs = Date.now();
+  const transcriptToken = createTranscriptToken(channel.id, closedAtMs);
   await storeTranscript(transcriptToken, transcriptBuffer, transcriptFileName, {
     guildId: channel.guild.id,
     ownerId: creatorId,
     transcriptChannelId: transcriptChannel.id,
-  });
+  }, closedAtMs);
 
-  const closedAt = Math.floor(Date.now() / 1000);
+  const closedAt = Math.floor(closedAtMs / 1000);
   // Keep the original transcript panel exactly as it was, with the full
   // ticket ID added as one extra field.
   const transcriptEmbed = new EmbedBuilder()
     .setTitle('Auto-Generated Transcript')
-    .setDescription(`Transcript automatically generated for ticket #${ticketNumber}`)
+    .setDescription(`Transcript automatically generated for ticket #${ticketNumber}. Downloads expire after 90 days.`)
     .addFields(
       {
         name: 'Ticket',

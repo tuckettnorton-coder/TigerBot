@@ -19,7 +19,7 @@ export default {
         : await getTranscriptForMessage(interaction.message.id);
 
       if (!transcript) {
-        return interaction.editReply('No saved copy of this transcript was found. Older tickets closed before the storage update may not have been permanently archived.');
+        return interaction.editReply('This transcript is unavailable. Downloads expire 90 days after the ticket closes.');
       }
 
       if (transcript.scope && !canAccessTranscript(transcript, {

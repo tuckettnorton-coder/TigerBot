@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 // Keep transcript archives alongside the persistent database, not in RAM,
@@ -13,8 +13,16 @@ export function transcriptArchiveDirectory(env = process.env, cwd = process.cwd(
 
 const TOKEN_PATTERN = /^transcript:(\d{17,20}):(\d{1,16})(?::([a-f0-9]{16}))?$/;
 
-export function createTranscriptToken(channelId) {
-  const token = `transcript:${channelId}:${Date.now()}:${randomBytes(8).toString('hex')}`;
+export const TRANSCRIPT_LIFETIME = 90 * 24 * 60 * 60 * 1000;
+
+export function expiredTranscript(token, createdAt, now = Date.now()) {
+  const value = createdAt ?? TOKEN_PATTERN.exec(String(token))?.[2];
+  const time = typeof value === 'string' && /^\d{4}-/.test(value) ? Date.parse(value) : Number(value);
+  return Number.isSafeInteger(time) && time > 0 && time <= now - TRANSCRIPT_LIFETIME;
+}
+
+export function createTranscriptToken(channelId, closedAt = Date.now()) {
+  const token = `transcript:${channelId}:${closedAt}:${randomBytes(8).toString('hex')}`;
   if (!TOKEN_PATTERN.test(token)) throw new Error('Invalid transcript ticket ID.');
   return token;
 }
@@ -53,6 +61,34 @@ export class TranscriptArchive {
       await rm(temporary, { recursive: true, force: true }).catch(() => {});
       throw error;
     }
+  }
+
+  async purgeExpired(now, warn = console.warn) {
+    const expired = new Set();
+    let entries;
+    try {
+      entries = await readdir(this.directory, { withFileTypes: true });
+    } catch (error) {
+      if (error.code === 'ENOENT') return expired;
+      throw error;
+    }
+    for (const item of entries) {
+      if (!item.isDirectory() || !/^\d{17,20}-\d{1,16}(?:-[a-f0-9]{16})?$/.test(item.name)) continue;
+      const directory = path.join(this.directory, item.name);
+      try {
+        const metadata = path.join(directory, 'metadata.json');
+        const record = JSON.parse(await readFile(metadata, 'utf8'));
+        if (entryName(record.token) !== item.name || !expiredTranscript(record.token, record.createdAt, now)) continue;
+        // Never recursively delete arbitrary files in the data directory.
+        await rm(path.join(directory, 'transcript.html'), { force: true });
+        await rm(metadata);
+        expired.add(record.token);
+        await rmdir(directory);
+      } catch (error) {
+        warn('Transcript cleanup skipped ' + item.name + ': ' + error.message);
+      }
+    }
+    return expired;
   }
 
   async read(token) {

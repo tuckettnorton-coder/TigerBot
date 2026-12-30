@@ -1,10 +1,15 @@
 import { db } from '../utils/database.js';
-import { TranscriptArchive } from './transcriptArchive.js';
+import { purgeTranscripts, TRANSCRIPT_PREFIX, MESSAGE_PREFIX } from './transcriptRetention.js';
+import { TranscriptArchive, expiredTranscript } from './transcriptArchive.js';
 
 const archive = new TranscriptArchive();
 const closeRequests = new Map();
-const TRANSCRIPT_PREFIX = 'transcripts:';
-const MESSAGE_PREFIX = 'transcript_messages:';
+let runningCleanup;
+export function cleanupTranscripts() {
+  runningCleanup ??= purgeTranscripts(archive, db)
+    .finally(() => { runningCleanup = null; });
+  return runningCleanup;
+}
 const TICKET_OWNER_PREFIX = 'ticket_owners:';
 const CLOSE_REQUEST_PREFIX = 'close_requests:';
 
@@ -99,8 +104,8 @@ async function writeStoredValue(key, value) {
   if (await db.set(key, value, null) !== true) throw new Error('Persistent storage rejected the write.');
 }
 
-export async function storeTranscript(token, buffer, fileName, scope) {
-  const entry = { buffer: Buffer.from(buffer), fileName, createdAt: Date.now(), scope };
+export async function storeTranscript(token, buffer, fileName, scope, closedAt = Date.now()) {
+  const entry = { buffer: Buffer.from(buffer), fileName, createdAt: closedAt, scope };
   try {
     await archive.save(token, entry);
   } catch (error) {
@@ -109,7 +114,7 @@ export async function storeTranscript(token, buffer, fileName, scope) {
     throw new Error('The transcript could not be saved to persistent storage. The ticket was left open; please try again after checking storage.');
   }
 
-  // When PostgreSQL is connected, keep a second non-expiring copy there.
+  // When PostgreSQL is connected, keep a second copy until the retention sweep there.
   // Local file-backed hosts already have the dedicated archive; avoid
   // putting ever-growing base64 transcript files into their main JSON DB.
   try {
@@ -129,7 +134,7 @@ export async function getTranscript(token) {
   let archiveError;
   try {
     const saved = await archive.read(token);
-    if (saved) return saved;
+    if (saved) return expiredTranscript(token, saved.createdAt) ? null : saved;
   } catch (error) {
     archiveError = error;
     console.warn(`Could not read local transcript ${token}: ${error.message}`);
@@ -139,6 +144,7 @@ export async function getTranscript(token) {
   // PostgreSQL or the file-backed JSON database, and the PostgreSQL mirror.
   const saved = await readStoredValue(`${TRANSCRIPT_PREFIX}${token}`);
   if (saved?.buffer && saved?.fileName) {
+    if (expiredTranscript(token, saved.createdAt)) return null;
     const buffer = Buffer.from(saved.buffer, 'base64');
     if (!buffer.length) throw new Error('Stored transcript file is empty.');
     return { buffer, fileName: saved.fileName, createdAt: saved.createdAt, scope: saved.scope };

@@ -13,6 +13,7 @@ import { getServerCounters, saveServerCounters, updateCounter } from './services
 import { logger, startupLog, shutdownLog } from './utils/logger.js';
 import { checkBirthdays } from './services/birthdayService.js';
 import { processGiveawaySchedules } from './services/giveawayScheduler.js';
+import { cleanupTranscripts } from './services/transcriptStore.js';
 import { processCloseRequestTimers } from './services/ticketService.js';
 import { processServerBackups } from './services/serverBackupService.js';
 import { processAutoMessages } from './services/autoMessageScheduler.js';
@@ -283,6 +284,12 @@ class TitanBot extends Client {
       return;
     }
     this.cronJobsStarted = true;
+    const cleanTranscripts = runSafeTask('transcript_cleanup', async () => {
+      const result = await cleanupTranscripts();
+      if (result.archivesAndMirrors || result.databaseKeys) logger.info('Expired transcript cleanup', result);
+    });
+    cron.schedule('0 * * * *', cleanTranscripts);
+    void cleanTranscripts();
     cron.schedule('* * * * *', runSafeTask('server_backup_scheduler', () => processServerBackups(this)));
     void processServerBackups(this).catch(error => logger.warn('Initial server backup failed:', error.message));
 

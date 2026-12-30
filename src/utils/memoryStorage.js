@@ -119,6 +119,16 @@ class MemoryStorage {
         return true;
     }
 
+    async deleteMany(keys) {
+        await this.initialize();
+        for (const key of keys) {
+            this.data.delete(key);
+            this.expirationTimes.delete(key);
+        }
+        // One JSON snapshot for the entire retention pass.
+        await this.persist();
+    }
+
     async list(prefix) {
         await this.initialize();
         const keys = [];

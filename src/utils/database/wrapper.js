@@ -110,6 +110,13 @@ class DatabaseWrapper {
         return this.db.delete(key);
     }
 
+    async deleteMany(keys) {
+        if (this.db.deleteMany) return this.db.deleteMany(keys);
+        for (const key of keys) {
+            if (!await this.delete(key)) throw new Error('Could not delete stored key ' + key);
+        }
+    }
+
     async list(prefix) {
         return this.db.list(prefix);
     }
