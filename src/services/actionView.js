@@ -16,8 +16,10 @@ export function openActionView(interaction, user, rows) {
 
 function render(view, page) {
   const count = view.pages.length;
+  // Discord requires unique IDs even when two controls go to the same page.
   const button = (label, index, disabled = false) => ({
-    type: 2, style: 2, label, disabled, custom_id: 'member_actions:' + view.id + ':' + index,
+    type: 2, style: 2, label, disabled,
+    custom_id: ['member_actions', view.id, index, label.toLowerCase()].join(':'),
   });
   const buttons = count > 1 ? [
     button('First', 0, page === 0), button('Previous', page - 1, page === 0),

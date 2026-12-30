@@ -58,7 +58,30 @@ test('only the opener can page or dismiss their private view', async () => {
   const second = await actionButton({ ...i, customId: next, update: x => x });
   assert.equal(second.embeds[0].fields.length, 1);
   let closed = false;
-  await actionButton({ ...i, customId: 'member_actions:a:close', deferUpdate() {}, deleteReply() { closed = true; } });
+  await actionButton({ ...i, customId: second.components[0].components.at(-1).custom_id, deferUpdate() {}, deleteReply() { closed = true; } });
   assert.ok(closed);
   assert.equal((await actionButton({ ...i, customId: next, reply: x => x })).flags, 64);
+});
+
+test('all action buttons have unique IDs even when destinations coincide', async () => {
+  for (const total of [0, 1, 5, 6, 10, 11, 21]) {
+    const i = { id: String(total), guildId: '1', user: { id: '2' }, update: payload => payload };
+    const rows = Array.from({ length: total }, () => ({ title: 'Warning', detail: 'Moderator', reason: 'test' }));
+    let view = openActionView(i, { id: '3', username: 'test' }, rows);
+    const count = Math.max(1, Math.ceil(total / 5));
+    for (let page = 0; page < count; page++) {
+      const buttons = view.components[0].components;
+      const ids = buttons.map(button => button.custom_id);
+      assert.equal(new Set(ids).size, ids.length, 'Duplicate IDs on page ' + (page + 1) + '/' + count);
+      assert.equal(buttons.length, count === 1 ? 1 : 5);
+      const destinations = { First: 0, Previous: page - 1, Next: page + 1, Last: count - 1 };
+      for (const button of buttons) {
+        if (button.disabled || button.label === 'Dismiss') continue;
+        const result = await actionButton({ ...i, customId: button.custom_id });
+        const expected = destinations[button.label] + 1;
+        assert.ok(result.embeds[0].footer.text.startsWith('Page ' + expected + '/' + count + ' '));
+        if (button.label === 'Next') view = result;
+      }
+    }
+  }
 });
