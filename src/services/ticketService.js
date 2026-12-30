@@ -9,7 +9,7 @@ import {
   OverwriteType,
 } from 'discord.js';
 import { regularClaimPanel } from './regularGiveawayClaims.js';
-import { TICKET_TYPES } from '../config/ticketTypes.js';
+import { TICKET_TYPES, BUILDER_TICKET_STAFF_ROLE_ID } from '../config/ticketTypes.js';
 import { isSpawnerPriceUpdatePanel } from '../config/spawnerPricePanel.js';
 import { buildTicketOpeningEmbed } from '../utils/ticket/openingPanel.js';
 import { ticketLifecycleLogger, TICKET_LIFECYCLE_REASON_PREFIX } from './tickets/ticketLifecycleLogger.js';
@@ -55,7 +55,7 @@ const UNIVERSAL_TICKET_STAFF_ROLE_ID = '1513634231480483991';
 // Notification roles normally also receive ticket access. A ticket can
 // explicitly designate a role as ping-only without affecting other services.
 export function resolveTicketAccessRoles(guild, ticket) {
-  const pingOnly = new Set(ticket.pingOnlyRoles || []);
+  const pingOnly = new Set([UNIVERSAL_TICKET_STAFF_ROLE_ID, BUILDER_TICKET_STAFF_ROLE_ID, ...(ticket.pingOnlyRoles || [])]);
   return [...new Map(resolveRoles(guild, [
     ...(ticket.pingRoles || []),
     ...(ticket.accessRoles || []),
@@ -66,10 +66,6 @@ export function isStaffForTicket(member, ticket) {
   if (!member || !ticket) return false;
   if (isGuildAdmin(member.guild, member.id, member) || member.permissions?.has(PermissionFlagsBits.Administrator)) return true;
   if (ticket.supportUsers?.includes(member.id)) return true;
-
-  // Universal staff controls remain enabled except where the role is ping-only.
-  if (!ticket.pingOnlyRoles?.includes(UNIVERSAL_TICKET_STAFF_ROLE_ID) &&
-      member.roles?.cache?.has(UNIVERSAL_TICKET_STAFF_ROLE_ID)) return true;
 
   const staffRoles = resolveTicketAccessRoles(member.guild, ticket);
   return staffRoles.some((role) => member.roles.cache.has(role.id));

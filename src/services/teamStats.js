@@ -1,3 +1,4 @@
+import { tracksStaff } from '../config/staffActivity.js';
 import { gzip, gunzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -22,7 +23,7 @@ export function chatWords(content) {
 export const roles = { staff: '1513634231480483991', builder: '1584402962455724052' };
 export const chats = ['1504946935197597878', '1526319312078372974'];
 export const teamsOf = member => Object.keys(roles).filter(team =>
-  !member?.user?.bot && member?.roles?.cache?.has(roles[team]));
+  !member?.user?.bot && (team === "staff" ? tracksStaff(member) : member?.roles?.cache?.has(roles[team])));
 const boardFor = type => type === 'building_services' ? 'builder' : 'staff';
 const shared = new Set(['message', 'absence', 'voice']);
 const points = new Set(['first','rename','request','close','warn','timeout','kick','ban','banRequest',

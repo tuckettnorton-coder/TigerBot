@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ChannelType, PermissionFlagsBits } from 'discord.js';
-import { TICKET_TYPES, BUILDER_TICKET_STAFF_ROLE_ID, MARKET_TICKET_STAFF_ROLE_IDS } from '../src/config/ticketTypes.js';
+import { STAFF_TICKET_RANKS, BUILDER_TICKET_RANKS, TICKET_TYPES, BUILDER_TICKET_STAFF_ROLE_ID, MARKET_TICKET_STAFF_ROLE_IDS } from '../src/config/ticketTypes.js';
 import { isStaffForTicket, getTicketFromChannel, resolveTicketAccessRoles, reconcileSpawnerTicketPermissions } from '../src/services/ticketService.js';
 import { canRenameTicket } from '../src/commands/Tickets/rename.js';
 import { addTicketUser } from '../src/services/ticketParticipantService.js';
@@ -13,7 +13,7 @@ const owner = '123456789012345678';
 const buyer = '234567890123456780';
 const oldStaff = '1505252058591138004';
 const juniorHelper = '1536860897509900389';
-const roles = [staff, builder, juniorHelper, ...MARKET_TICKET_STAFF_ROLE_IDS].map(id => ({ id, name: id }));
+const roles = [staff, builder, ...BUILDER_TICKET_RANKS, juniorHelper, ...MARKET_TICKET_STAFF_ROLE_IDS].map(id => ({ id, name: id }));
 roles.push({ id: 'admin', name: 'Admin' }, { id: 'headManager', name: 'Head | Manager' });
 roles.push({ id: buyer, name: 'Buyer/Seller' });
 function makeMember(roleId, permissions = []) {
@@ -42,13 +42,17 @@ function makeChannel(typeId, canManage = false) {
   return { channel, edits };
 }
 
-test('Builder/Digger role matches Staff Team ticket controls and rename access in both services', () => {
+test('Staff and builder ranks have ticket controls and rename access in both services', () => {
   assert.equal(BUILDER_TICKET_STAFF_ROLE_ID, builder);
   for (const typeId of ['building_services', 'digging_services']) {
     const { channel } = makeChannel(typeId);
     const ticket = getTicketFromChannel(channel);
     assert.equal(ticket.typeId, typeId);
     for (const role of [staff, builder]) {
+      assert.equal(isStaffForTicket(makeMember(role), TICKET_TYPES[typeId]), false);
+      assert.equal(canRenameTicket(makeMember(role), channel, ticket), false);
+    }
+    for (const role of [...STAFF_TICKET_RANKS, ...BUILDER_TICKET_RANKS]) {
       const member = makeMember(role);
       assert.equal(isStaffForTicket(member, TICKET_TYPES[typeId]), true);
       assert.equal(canRenameTicket(member, channel, ticket), true);
@@ -60,10 +64,10 @@ test('Builder/Digger role matches Staff Team ticket controls and rename access i
 test('Builder/Digger role alone cannot manage or rename unrelated tickets', () => {
   for (const typeId of Object.keys(TICKET_TYPES).filter(id => !['building_services', 'digging_services'].includes(id))) {
     const { channel } = makeChannel(typeId);
-    const member = makeMember(builder);
+    const member = makeMember(BUILDER_TICKET_RANKS[0]);
     assert.equal(isStaffForTicket(member, TICKET_TYPES[typeId]), false, typeId);
     assert.equal(canRenameTicket(member, channel, getTicketFromChannel(channel)), false, typeId);
-    assert.equal(canRenameTicket(makeMember(staff), channel, getTicketFromChannel(channel)), !TICKET_TYPES[typeId].pingOnlyRoles?.includes(staff), typeId);
+    assert.equal(canRenameTicket(makeMember(staff), channel, getTicketFromChannel(channel)), false, typeId);
   }
 });
 
@@ -78,7 +82,7 @@ test('Rename still accepts administrators and Manage Channels permissions', () =
 });
 
 test('Builder/Digger can add a participant only in Building or Digging tickets', async () => {
-  const member = makeMember(builder);
+  const member = makeMember(BUILDER_TICKET_RANKS[0]);
   const user = { id: '345678901234567890', bot: false };
   for (const typeId of ['building_services', 'digging_services']) {
     const { channel, edits } = makeChannel(typeId);

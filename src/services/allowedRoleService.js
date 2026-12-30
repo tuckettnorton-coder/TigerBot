@@ -1,3 +1,4 @@
+import { STAFF_ACTIVITY_ROLES, tracksStaff } from '../config/staffActivity.js';
 import { isGuildAdmin } from '../utils/guildAccess.js';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -15,12 +16,12 @@ const MAX_DURATION = 365 * UNIT_MS.d;
 const pairKey = (userId, roleId) => `${userId}:${roleId}`;
 const roleAllowed = roleId => ALLOWED_ROLE_IDS.includes(roleId);
 const isStaffActor = (guild, member) => Boolean(member && member.id !== guild.client.user.id &&
-  !member.user?.bot && member.roles.cache.has(ROLE_LOG_STAFF_ID));
+  !member.user?.bot && tracksStaff(member));
 
 // Discord authorizes the slash command itself. Only current Tiger Market staff
 // can use that authorization to delegate the approved-role operations to the bot.
 export function canUseDelegatedRoleCommand(guild, actor) {
-  return Boolean(actor?.guild?.id === guild.id && isStaffActor(guild, actor));
+  return Boolean(actor?.guild?.id === guild.id && isStaffActor(guild, actor) && actor.roles.cache.has(ROLE_LOG_STAFF_ID));
 }
 
 export class RoleInputError extends Error {}
@@ -148,7 +149,7 @@ export class AllowedRoleService {
   }
   targetGuild(guild) {
     return Boolean(guild?.channels?.cache?.has(ROLE_LOG_CHANNEL_ID) ||
-      guild?.roles?.cache?.has(ROLE_LOG_STAFF_ID) || ALLOWED_ROLE_IDS.some(id => guild?.roles?.cache?.has(id)));
+      STAFF_ACTIVITY_ROLES.some(id => guild?.roles?.cache?.has(id)) || ALLOWED_ROLE_IDS.some(id => guild?.roles?.cache?.has(id)));
   }
   key(guild) { return `allowed_role_management_v1_${guild.id}`; }
   async read(guild) {
@@ -398,11 +399,12 @@ export class AllowedRoleService {
       const state = await this.read(guild);
       const executor = await this.logActor(guild, actorId);
       let staffActor = isStaffActor(guild, executor);
-      // A self-change to the Staff Team role is audited after the mutation.
-      // Derive the executor's prior membership from the change itself.
-      if (executor && !executor.user?.bot && actorId === userId) {
-        const selfStaffChange = changes.find(change => change.roleId === ROLE_LOG_STAFF_ID);
-        if (selfStaffChange) staffActor = !selfStaffChange.added;
+      // Reconstruct rank membership before a self-edit, including multi-role changes.
+      if (executor && !executor.user?.bot && actorId === userId && actorId !== guild.client.user.id) {
+        staffActor = STAFF_ACTIVITY_ROLES.some(id => {
+          const change = changes.find(item => item.roleId === id);
+          return change ? !change.added : executor.roles.cache.has(id);
+        });
       }
       for (const { roleId, added } of changes) {
         const id = `audit:${entry.id}:${roleId}:${added}`;

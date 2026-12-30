@@ -8,7 +8,8 @@ const row = (...components) => ({ type: 1, components });
 const button = (custom_id, label, disabled = false, style = 2) => ({ type: 2, custom_id, label, disabled, style });
 const menu = (custom_id, placeholder, options) => row({ type: 3, custom_id, placeholder, options });
 const admin = i => i.memberPermissions?.has(PermissionFlagsBits.Administrator);
-const canView = (i, team) => Object.hasOwn(roles, team) && (admin(i) || teamsOf(i.member).length > 0);
+const canReadStats = member => Object.values(roles).some(id => member?.roles?.cache?.has(id));
+const canView = (i, team) => Object.hasOwn(roles, team) && (admin(i) || canReadStats(i.member));
 
 // Track only currently editable ephemeral panels. The journal stays keyed
 // by member ID and is never rewritten when someone leaves a team.
@@ -24,7 +25,7 @@ export async function updateRosters(guild, changedId, changedTeams) {
     const { i, team, days, page, user } = panel;
     if (guild.id !== i.guild.id || (!changedTeams.includes(team) && changedId !== i.user.id)) continue;
     const viewer = guild.members.cache.get(i.user.id);
-    if (!viewer || (!teamsOf(viewer).length && !viewer.permissions?.has(PermissionFlagsBits.Administrator))) {
+    if (!viewer || (!canReadStats(viewer) && !viewer.permissions?.has(PermissionFlagsBits.Administrator))) {
       forget(id);
       updates.push(i.deleteReply().catch(() => {}));
       continue;
@@ -123,7 +124,7 @@ export async function navigate(i) {
 
 async function render(i, team, days = 0, page = 0, user = '', current = null) {
   const { users, reset } = await i.client.teamStats.book(i.guild).report(team, days);
-  const ranks = [...i.guild.members.cache.values()].filter(m => !m.user.bot && m.roles.cache.has(roles[team]))
+  const ranks = [...i.guild.members.cache.values()].filter(m => !m.user.bot && teamsOf(m).includes(team))
     .map(m => ({ id: m.id, name: m.displayName, net: users.get(m.id)?.net || 0 }))
     .sort((a, b) => b.net - a.net || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const pages = Math.max(1, Math.ceil(ranks.length / size));

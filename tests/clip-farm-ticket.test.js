@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ChannelType, Collection, OverwriteType, PermissionFlagsBits, PermissionsBitField, TextInputStyle } from 'discord.js';
-import { MEDIA_MOD_TICKET_STAFF_ROLE_ID, TICKET_TYPES } from '../src/config/ticketTypes.js';
+import { STAFF_TICKET_RANKS, MEDIA_MOD_TICKET_STAFF_ROLE_ID, TICKET_TYPES } from '../src/config/ticketTypes.js';
 import { createTicketChannel, getTicketFromChannel, isStaffForTicket, MAX_OPEN_TICKETS_PER_TYPE, requestClose, resolveTicketAccessRoles } from '../src/services/ticketService.js';
 import { canRenameTicket } from '../src/commands/Tickets/rename.js';
 import { addTicketUser } from '../src/services/ticketParticipantService.js';
@@ -20,6 +20,7 @@ const ticket = TICKET_TYPES[typeId];
 function fixture() {
   const roles = new Collection([
     [media, { id: media, name: 'Media Mod' }],
+    ...STAFF_TICKET_RANKS.map(id => [id, { id, name: id }]),
     [staff, { id: staff, name: 'Staff Team' }],
   ]);
   const categories = new Collection();
@@ -73,7 +74,7 @@ test('the public panel uses the requested order and the two-question modal inclu
   assert.equal(ticket.categoryId, categoryId);
   assert.equal(ticket.label, 'Clip Farm Request');
   assert.deepEqual(ticket.pingRoles, [media]);
-  assert.deepEqual(ticket.accessRoles, [staff]);
+  assert.deepEqual(ticket.accessRoles, STAFF_TICKET_RANKS);
   assert.deepEqual(ticket.form.map(({ id, label, required }) => ({ id, label, required })), [
     { id: 'idea', label: "What's your idea?", required: true },
     { id: 'ign', label: "What's your IGN?", required: true },
@@ -130,7 +131,8 @@ test('Clip Farm uses the exact configured category, private grants, and one spoi
   assert.ok(grants.get(f.guild.id).deny.has(PermissionFlagsBits.ViewChannel));
   assert.ok(grants.get(owner.id).allow.has(PermissionFlagsBits.ViewChannel));
   assert.ok(grants.get(media).allow.has(PermissionFlagsBits.UseApplicationCommands));
-  assert.equal(grants.get(media).allow.bitfield, grants.get(staff).allow.bitfield);
+  assert.ok(!grants.has(staff));
+  for (const id of STAFF_TICKET_RANKS) assert.equal(grants.get(media).allow.bitfield, grants.get(id).allow.bitfield);
   assert.deepEqual(f.sent[0].allowedMentions.roles, [media]);
   assert.deepEqual(f.sent[0].allowedMentions.users, [owner.id]);
   assert.match(f.sent[0].content, /\|\|<@&1585461267785846784>\|\|/);
@@ -153,8 +155,8 @@ test('Media Mod has Staff Team controls only in Clip Farm Request tickets', () =
   const f = fixture();
   const member = f.member(media);
   const channel = { permissionsFor: () => new PermissionsBitField(0n) };
-  assert.deepEqual(resolveTicketAccessRoles(f.guild, ticket).map(role => role.id), [media, staff]);
-  for (const role of [media, staff]) {
+  assert.deepEqual(resolveTicketAccessRoles(f.guild, ticket).map(role => role.id), [media, ...STAFF_TICKET_RANKS]);
+  for (const role of [media, ...STAFF_TICKET_RANKS]) {
     assert.equal(isStaffForTicket(f.member(role), ticket), true);
     assert.equal(canRenameTicket(f.member(role), channel, { typeId }), true);
   }
