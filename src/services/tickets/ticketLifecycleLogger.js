@@ -50,6 +50,8 @@ export function inferTicketMetadata(channel, stored, legacy, details = {}) {
     originalName,
     name: channel.name || stored?.name || originalName || 'Unknown',
     status: details.status || stored?.status || (legacy?.status === 'closed' || legacy?.status === 'deleted' ? 'closed' : 'open'),
+    openingReason: details.openingReason || stored?.openingReason || null,
+    changes: stored?.changes || [],
     createdAt: stored?.createdAt || channel.createdTimestamp || null,
   };
 }
@@ -169,6 +171,10 @@ export class TicketLifecycleLogger {
         state.pending.push(event);
         await db.set(this.outboxKey(guild), state);
         const next = { ...current };
+        if (data.type === 'close' || data.type === 'rename') {
+          const { type, actorId, reason, oldName, newName } = data;
+          next.changes = [...(current.changes || []), { type, actorId, reason, oldName, newName, at }];
+        }
         if (data.type === 'rename') next.name = data.newName;
         if (data.type === 'close') { next.name = data.name || current.name; next.status = 'closed'; }
         await db.set(this.metaKey(guild, metadata.ticketId), next);

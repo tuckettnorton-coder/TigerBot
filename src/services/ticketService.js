@@ -357,7 +357,24 @@ async function createTicketChannelUnlocked({ guild, user, typeId, answers = {}, 
     reason: `TigerBot ticket opened by ${user.tag} (${ticket.label})`,
   });
 
-  await ticketLifecycleLogger.created(channel, { ownerId: user.id, typeId, service: ticket.label, section: ticket.categoryName, code });
+  // Retain the purpose, without copying the entire form, attachments or coordinates.
+  const purpose = {
+    support: answers.support_topic,
+    bot_support: answers.issue,
+    custom_bot: answers.features,
+    building_services: answers.what_built,
+    digging_services: answers.area_size,
+    buying_selling_spawners: [answers.buy_or_sell, answers.amount, answers.spawner_type].filter(Boolean).join(' '),
+    sponsor_giveaway: answers.sponsor_amount,
+    claim_giveaway: [answers.win_amount, answers.hosted_by].filter(Boolean).join(' · '),
+    clip_farm_request: answers.idea,
+    report_staff: answers.what_happened,
+    shulker_service: answers.total_shulkers && `${answers.total_shulkers} regear boxes`,
+  }[typeId];
+  await ticketLifecycleLogger.created(channel, {
+    ownerId: user.id, typeId, service: ticket.label, section: ticket.categoryName, code,
+    openingReason: String(purpose || ticket.label).trim().slice(0, 4000),
+  });
 
   const mentions = pingRoles.map((role) => `<@&${role.id}>`).join(' ');
   const displayName = user.displayName || user.username;

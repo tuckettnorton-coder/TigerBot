@@ -153,6 +153,19 @@ export class ModerationAuditLogger {
         state.seen.some(item => item.id === entry.id)) return;
 
     const actor = ownModerationMarker(entry, guild.client.user.id)?.[1] || entry.executorId || entry.executor?.id;
+    // TigerBot commands have their own case records. Keep direct Discord actions
+    // under the audit ID so retries cannot create a second history entry.
+    const userId = entry.targetId ?? entry.target?.id ?? entry.target?.user?.id;
+    if (userId && !ownModerationMarker(entry, guild.client.user.id)) {
+      try {
+        await guild.client.db.set(`member_audit_${guild.id}_${userId}_${entry.id}`, {
+          auditId: entry.id, action: action.title, targetUserId: userId, moderatorId: actor, reason: entry.reason,
+          createdAt: entryTime(entry), endsAt: action.endsAt,
+        });
+      } catch (error) {
+        this.logger.error('Could not store member audit history:', error);
+      }
+    }
     await guild.client.teamStats?.record(guild, actor, action.type, entry.id);
     const channelId = MODERATION_LOG_CHANNELS[action.type];
     const channel = guild.channels.cache.get(channelId) ?? await guild.channels.fetch(channelId);
