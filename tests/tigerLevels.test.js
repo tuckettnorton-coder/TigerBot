@@ -83,13 +83,14 @@ test('admin changes cross tiers, reset persists, failed writes never grant roles
   assert.equal((await bot.update(m)).total,0);
 });
 
-test('four slash commands serialize and deny non-admin edits with private replies', async () => {
+test('four public level panels without buttons, with private edits and errors', async () => {
   const {guild, add, bot} = fixture();
   const member = add('4');
   const all = [command,...globalCommands];
   assert.deepEqual(all.map(c => c.data.toJSON().name), ['level','rank','xp','leaderboard']);
   const i = { guild, user:member.user, client:{tigerLevels:bot}, isChatInputCommand:()=>true,
-    memberPermissions:{has:()=>false}, deferReply:async opts=>assert.equal(opts.flags,64),
+    memberPermissions:{has:()=>false}, deferReply:async opts=>assert.equal(opts?.flags,undefined),
+    reply:async opts=>{ assert.equal(opts.flags,64); return opts.content; },
     editReply:async value=>value, options:{getSubcommand:()=>null, getUser:()=>null, getInteger:()=>null} };
   await bot.update(member, 'add', 3);
   for (const c of all) {
@@ -97,6 +98,8 @@ test('four slash commands serialize and deny non-admin edits with private replie
     i.options.getSubcommand = () => name === 'xp' ? 'view' : null;
     const reply = await c.execute({...i,commandName:name});
     const [file] = reply.files;
+    assert.equal(reply.components, undefined);
+    assert.deepEqual(reply.embeds, [{ image: { url: 'attachment://' + file.name } }]);
     assert.equal(file.attachment.toString('ascii', 1, 4), 'PNG');
     assert.equal(file.attachment.readUInt32BE(16), 800);
     assert.equal(file.attachment.readUInt32BE(20), name === 'leaderboard' ? 151 : 200);
@@ -106,6 +109,13 @@ test('four slash commands serialize and deny non-admin edits with private replie
     i.options.getSubcommand = () => name;
     assert.match(await all[2].execute({...i,commandName:'xp'}),/administrators/);
   }
+  i.options.getSubcommand = () => 'add';
+  const result = await all[2].execute({...i, commandName:'xp', memberPermissions:{has:()=>true},
+    deferReply:async opts=>assert.equal(opts.flags,64)});
+  assert.match(result.content, /Level updated/);
+  i.options.getSubcommand = () => null;
+  i.options.getUser = () => ({ bot:true });
+  assert.match(await command.execute({...i,commandName:'level'}), /Bots do not earn XP/);
 });
 
 test('exact booster role, stored bonus carry, level roles and cooldown survive a file restart', async t => {

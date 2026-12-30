@@ -9,7 +9,11 @@ const number = n => n.toLocaleString('en-US');
 async function sendPanel(i, name, fallback, render) {
   try {
     const image = await render(await import('../../services/levelCard.js'));
-    return await i.editReply({ files: [{ attachment: image, name: name + '.png',
+    // Inline the full-width card instead of relying on the mobile attachment preview.
+    const filename = name + '.png';
+    return await i.editReply({
+      embeds: [{ image: { url: 'attachment://' + filename } }],
+      files: [{ attachment: image, name: filename,
       description: fallback.replaceAll('**', '').slice(0, 1024) }], allowedMentions: { parse: [] } });
   } catch (err) {
     console.warn('Level image unavailable', err.message);
@@ -19,9 +23,29 @@ async function sendPanel(i, name, fallback, render) {
 
 async function execute(i) {
   if (!i.isChatInputCommand?.()) return;
-  await i.deferReply({ flags: MessageFlags.Ephemeral });
+  const sub = i.options.getSubcommand(false);
+  const editing = i.commandName === 'xp' && sub !== 'view';
+  const privateReply = content => i.reply({ content, flags: MessageFlags.Ephemeral });
+  if (!configured(i.guild)) return privateReply('Level rewards are not configured here.');
+  if (editing && !i.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
+    return privateReply('Only administrators can change XP or levels.');
+  }
+  const user = i.options.getUser('member', editing) || i.user;
+  if (user.bot) return privateReply('Bots do not earn XP.');
+  if (editing) await i.deferReply({ flags: MessageFlags.Ephemeral });
+  else await i.deferReply();
+  try {
+    return await showResult(i, sub, editing, user);
+  } catch (error) {
+    if (editing) throw error;
+    console.error('Level lookup failed', error);
+    await i.deleteReply().catch(() => {});
+    return i.followUp({ content: 'Could not load level data. Please try again.', flags: MessageFlags.Ephemeral });
+  }
+}
+
+async function showResult(i, sub, editing, user) {
   const levels = i.client.tigerLevels;
-  if (!configured(i.guild)) return i.editReply('Level rewards are not configured here.');
   if (i.commandName === 'leaderboard') {
     const rows = await levels.top(i.guild);
     const lines = rows.map(([id, row], index) =>
@@ -34,19 +58,12 @@ async function execute(i) {
     return sendPanel(i, 'leaderboard', '**Tiger Market • Top 10**\n' + lines.join('\n'),
       cards => cards.leaderboardCard(entries));
   }
-  const sub = i.options.getSubcommand(false);
-  const editing = i.commandName === 'xp' && sub !== 'view';
-  if (editing && !i.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
-    return i.editReply('Only administrators can change XP or levels.');
-  }
-  const user = i.options.getUser('member', editing) || i.user;
-  if (user.bot) return i.editReply('Bots do not earn XP.');
   const member = await i.guild.members.fetch(user.id);
   let result;
   try {
     result = await levels.update(member, sub || 'view', i.options.getInteger('amount') ?? 0);
   } catch (error) {
-    if (error instanceof RangeError) return i.editReply(error.message);
+    if (editing && error instanceof RangeError) return i.editReply(error.message);
     throw error;
   }
   const { level, xp, needed, total, rank, failed } = result;
@@ -64,7 +81,7 @@ async function execute(i) {
 }
 
 function lookup(name) {
-  return { global: true, data: command(name, 'Privately check your level, XP, rank and next reward')
+  return { global: true, data: command(name, 'Show a member’s level, XP and rank in this channel')
     .addUserOption(target(false)), execute };
 }
 const change = (name, desc, max = 1000000) => sub => sub.setName(name).setDescription(desc)
@@ -72,7 +89,7 @@ const change = (name, desc, max = 1000000) => sub => sub.setName(name).setDescri
     .setMinValue(name === 'add' || name === 'remove' ? 1 : 0).setMaxValue(max).setRequired(true));
 
 const xp = command('xp', 'View XP or manage member progress')
-  .addSubcommand(s => s.setName('view').setDescription('Check XP and level').addUserOption(target(false)))
+  .addSubcommand(s => s.setName('view').setDescription('Show XP and level in this channel').addUserOption(target(false)))
   .addSubcommand(change('add', 'Admin • Give a member XP'))
   .addSubcommand(change('remove', 'Admin • Deduct XP and update level roles'))
   .addSubcommandGroup(g => g.setName('set').setDescription('Admin • Set progress')
@@ -85,5 +102,5 @@ const xp = command('xp', 'View XP or manage member progress')
 export default lookup('level');
 export const globalCommands = [
   lookup('rank'), { data: xp, execute },
-  { data: command('leaderboard', 'Privately see the ten highest XP totals'), execute }
+  { data: command('leaderboard', 'Show the ten highest XP totals in this channel'), execute }
 ];
