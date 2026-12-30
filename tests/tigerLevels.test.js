@@ -14,7 +14,7 @@ function fixture() {
     list: async prefix => [...data.keys()].filter(k => k.startsWith(prefix)),
     set: async (key, row) => { data.set(key, structuredClone(row)); return true; }
   };
-  const guild = { id: '1', members: { fetch: async id => id ? members.get(id) : members },
+  const guild = { id: '1', members: { list: async () => members, fetch: async id => members.get(id) },
     roles: { cache: new Map(rewards.map(([,id]) => [id, { editable: true }])) } };
   const add = (id, ...levels) => {
     const cache = new Set(rewards.filter(([l]) => levels.includes(l)).map(([,r]) => r));
@@ -130,4 +130,30 @@ test('exact booster role, stored bonus carry, level roles and cooldown survive a
   assert.equal((await second.update(m, 'chat', 5, 220000)).total, base + 21);
   m.roles.cache.delete(booster);
   assert.equal((await second.update(m, 'chat', 10, 280000)).total, base + 31);
+});
+
+test('startup paginates REST members without gateway requests or partial imports', async () => {
+  const { Collection } = await import('discord.js');
+  const { guild, add, bot, data } = fixture();
+  const first = new Collection();
+  const last = add('1001', 15);
+  first.set('1', add('1', 3));
+  for (let n = 2; n <= 1000; n++) first.set(String(n), { user: { bot: true } });
+  guild.members.fetch = () => assert.fail('Unexpected gateway request');
+  let fail = true;
+  const calls = [];
+  guild.members.list = async ({ after, limit }) => {
+    assert.equal(limit, 1000);
+    calls.push(after);
+    if (!after) return first;
+    if (fail) throw new Error('second page unavailable');
+    return new Collection([[last.id, last]]);
+  };
+  await assert.rejects(bot.scan(guild), /second page unavailable/);
+  assert.equal(data.size, 0);
+  fail = false;
+  await bot.scan(guild);
+  assert.deepEqual(calls, [undefined, '1000', undefined, '1000']);
+  assert.deepEqual((await bot.top(guild)).map(([id,r]) => [id,r.total]),
+    [['1001', floorXP(15)], ['1', floorXP(3)]]);
 });

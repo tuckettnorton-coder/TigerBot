@@ -83,23 +83,14 @@ class TitanBot extends Client {
         ? '✅ Local single-instance lock acquired (file-backed storage)'
         : '✅ Single-instance PostgreSQL lock acquired');
 
-      if (dbStatus.isDegraded) {
-        const intentionallyInMemory = dbStatus.degradedReason === 'IN_MEMORY_MODE_ENABLED';
-        logger.warn('');
-        logger.warn('╔══════════════════════════════════════════════════════════════╗');
-        logger.warn('║ ⚠️  POSTGRESQL UNAVAILABLE — USING LOCAL FILE STORAGE        ║');
-        logger.warn('║ Giveaway schedules and entries can work without PostgreSQL. ║');
-        logger.warn('║ Local data survives process restarts while this file remains.║');
-        logger.warn('║ It is NOT shared between separate hosts/containers.           ║');
-        logger.warn(intentionallyInMemory
-          ? '║ PostgreSQL was intentionally skipped by environment setting. ║'
-          : '║ Check PostgreSQL later if you want shared cross-host storage. ║');
-        logger.warn('╚══════════════════════════════════════════════════════════════╝');
-        logger.warn('');
+      if (dbStatus.localFileBacked && dbStatus.degradedReason === 'IN_MEMORY_MODE_ENABLED') {
+        startupLog('Local storage selected. Keep the data file on a persistent volume and back it up. It is not shared across hosts.');
+      } else if (dbStatus.isDegraded) {
+        logger.warn('PostgreSQL unavailable. Using local storage on this host only. Keep the data file and check the database connection.');
       } else {
         startupLog(`✅ Database Status: ${dbStatus.connectionType} (fully operational)`);
       }
-      
+
       startupLog('Starting web server...');
       this.startWebServer();
       
@@ -107,7 +98,6 @@ class TitanBot extends Client {
       await loadCommands(this);
       startupLog(`Commands loaded: ${this.commands.size}`);
       
-      startupLog('Loading handlers...');
       await this.loadHandlers();
       startupLog('Handlers loaded');
 
@@ -121,7 +111,7 @@ class TitanBot extends Client {
       await this.login(this.config.bot.token);
       startupLog('Discord login successful');
       
-      startupLog('Registering slash commands globally...');
+      startupLog('Registering global and server commands...');
       await this.registerCommands();
       startupLog('Slash commands registration complete');
       

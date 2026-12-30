@@ -242,16 +242,22 @@ function validateCommands(commands) {
     }
 }
 
+function reportCapacity(commands, scope) {
+    const count = commands.filter(c => (c.type ?? 1) === 1).length;
+    const status = `${scope} slash commands: ${count}/${MAX_COMMANDS}`;
+    if (count > MAX_COMMANDS) logger.error(`${status}. Limit exceeded.`);
+    else if (count >= COMMAND_COUNT_WARN_THRESHOLD) logger.warn(`${status}. ${MAX_COMMANDS - count} slots left.`);
+    else logger.info(status);
+}
+
 function prepareCommandsForRegistration(commands) {
-    if (commands.length >= COMMAND_COUNT_WARN_THRESHOLD) {
-        logger.warn(`Command count (${commands.length}) is near Discord's ${MAX_COMMANDS} global command limit`);
-    }
+    const menus = commands.filter(c => (c.type ?? 1) !== 1);
+    const slash = commands.filter(c => (c.type ?? 1) === 1);
+    if (slash.length <= MAX_COMMANDS) return commands;
 
-    if (commands.length <= MAX_COMMANDS) return commands;
-
-    const priority = commands.filter(command => PRIORITY_COMMANDS.includes(command.name));
-    const regular = commands.filter(command => !PRIORITY_COMMANDS.includes(command.name));
-    return [...priority, ...regular].slice(0, MAX_COMMANDS);
+    const priority = slash.filter(command => PRIORITY_COMMANDS.includes(command.name));
+    const regular = slash.filter(command => !PRIORITY_COMMANDS.includes(command.name));
+    return [...priority, ...regular].slice(0, MAX_COMMANDS).concat(menus);
 }
 
 async function removeStaleRemovedCommands(client, clientId, guildId) {
@@ -273,13 +279,16 @@ async function registerGlobalCommands(client, clientId, commands, totalSubcomman
     if (!clientId) throw new Error('CLIENT_ID is required for slash command registration');
     if (!client.rest) throw new Error('Discord REST client is not available for slash command registration');
 
-    logger.info(`Preparing to register ${totalSubcommands + commands.length} commands globally`);
+    logger.info(`Preparing ${commands.length} commands with ${totalSubcommands} subcommands`);
     validateCommands(commands);
     // Discord has independent guild and global quotas. Keep all original
     // guild commands and register the giveaway family once across servers.
     const globalNames = new Set(commands.filter(c => client.commands.get(c.name)?.global).map(c => c.name));
     const globalCommands = commands.filter(c => globalNames.has(c.name));
-    const commandsToRegister = prepareCommandsForRegistration(commands.filter(c => !globalNames.has(c.name)));
+    const serverCommands = commands.filter(c => !globalNames.has(c.name));
+    reportCapacity(globalCommands, 'Global');
+    reportCapacity(serverCommands, 'Server');
+    const commandsToRegister = prepareCommandsForRegistration(serverCommands);
     await client.rest.put(`/applications/${clientId}/commands`, { body: globalCommands });
 
     for (const guild of client.guilds.cache.values()) {

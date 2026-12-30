@@ -90,7 +90,18 @@ export class TigerLevels {
 
   async scan(guild) {
     if (!configured(guild)) return;
-    const members = await guild.members.fetch();
+    // REST pagination avoids another gateway Request Guild Members (opcode 8)
+    // during startup. Finish reading before writing any imported levels.
+    const members = new Map();
+    let after;
+    for (;;) {
+      const page = await guild.members.list({ limit: 1000, after });
+      for (const [id, member] of page) members.set(id, member);
+      if (page.size < 1000) break;
+      const last = page.lastKey();
+      if (!last || last === after) throw new Error('Level import pagination stalled');
+      after = last;
+    }
     const active = await this.run(guild, rows => {
       let changed = false;
       for (const m of members.values()) {
@@ -102,10 +113,13 @@ export class TigerLevels {
       }
       return { changed, value: Object.keys(rows) };
     });
+    let failed = 0;
     for (const id of active) {
       const m = members.get(id);
-      if (m && !m.user.bot) await this.sync(m);
+      if (m && !m.user.bot) failed += (await this.sync(m)).length;
     }
+    console.info('Level import finished for guild ' + guild.id + '. Checked ' + members.size +
+      ' members. Failed role changes: ' + failed + '.');
   }
 
   async update(member, action = 'view', amount = 0, time = 0) {
@@ -180,9 +194,16 @@ export class TigerLevels {
   }
 
   install(client) {
-    const start = guild => this.scan(guild).catch(error => {
-      console.error('Level import failed. Retrying in five minutes.', error);
-      setTimeout(() => start(guild), 300000).unref();
+    const start = (guild, attempt = 0) => this.scan(guild).catch(error => {
+      if (!client.guilds.cache.has(guild.id)) return;
+      const wait = Math.max(Math.min(300000, 30000 * 2 ** Math.min(attempt, 4)),
+        Math.ceil((error.data?.retry_after || 0) * 1000) + 1000);
+      console.error('Level import for ' + guild.id + ' failed. Retrying in ' +
+        Math.ceil(wait / 1000) + 's.', error.message);
+      setTimeout(() => {
+        const current = client.guilds.cache.get(guild.id);
+        if (current) start(current, attempt + 1);
+      }, wait).unref();
     });
     client.once('clientReady', () => {
       for (const guild of client.guilds.cache.values()) start(guild);

@@ -36,7 +36,8 @@ class DatabaseWrapper {
             this.degradedReason = reason;
             this.initialized = true;
             this.degradedModeWarningShown = true;
-            logger.warn(`⚠️ Using local file-backed fallback storage at ${localStoragePath}. This does not require PostgreSQL, but is not shared across separate hosts.`);
+            if (reason === 'IN_MEMORY_MODE_ENABLED') logger.info(`Local storage file: ${localStoragePath}`);
+            else logger.warn(`Using fallback storage at ${localStoragePath} on this host only.`);
         };
 
         // Explicit no-PostgreSQL mode for hosts without a database add-on.
