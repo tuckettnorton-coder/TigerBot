@@ -6,6 +6,17 @@ const command = (name, description) => new SlashCommandBuilder()
 const target = required => option => option.setName('member').setDescription('Server member').setRequired(required);
 const number = n => n.toLocaleString('en-US');
 
+async function sendPanel(i, name, fallback, render) {
+  try {
+    const image = await render(await import('../../services/levelCard.js'));
+    return await i.editReply({ files: [{ attachment: image, name: name + '.png',
+      description: fallback.replaceAll('**', '').slice(0, 1024) }], allowedMentions: { parse: [] } });
+  } catch (err) {
+    console.warn('Level image unavailable', err.message);
+    return i.editReply({ embeds: [{ color: 0x42b0af, description: fallback }], allowedMentions: { parse: [] } });
+  }
+}
+
 async function execute(i) {
   if (!i.isChatInputCommand?.()) return;
   await i.deferReply({ flags: MessageFlags.Ephemeral });
@@ -15,8 +26,13 @@ async function execute(i) {
     const rows = await levels.top(i.guild);
     const lines = rows.map(([id, row], index) =>
       '**' + (index + 1) + '.** <@' + id + '> · Level ' + progress(row.total).level + ' · ' + number(row.total) + ' XP');
-    return i.editReply({ content: '**Tiger Market • Top 10**\n' + (lines.join('\n') || 'No XP earned yet.'),
-      allowedMentions: { parse: [] } });
+    if (!rows.length) return i.editReply('No XP earned yet.');
+    const entries = await Promise.all(rows.map(async ([id, row]) => {
+      const member = i.guild.members.cache?.get(id) || await i.guild.members.fetch(id).catch(() => null);
+      return { name: member?.user.username || id, level: progress(row.total).level, total: row.total };
+    }));
+    return sendPanel(i, 'leaderboard', '**Tiger Market • Top 10**\n' + lines.join('\n'),
+      cards => cards.leaderboardCard(entries));
   }
   const sub = i.options.getSubcommand(false);
   const editing = i.commandName === 'xp' && sub !== 'view';
@@ -42,6 +58,7 @@ async function execute(i) {
     '**Total XP** ' + number(total),
     next ? 'Next reward at level ' + next[0] + ' · <@&' + next[1] + '>' : 'All level rewards earned.'
   ];
+  if (!editing) return sendPanel(i, 'rank', lines.join('\n'), cards => cards.rankCard(member, result));
   if (failed?.length) lines.push('XP saved. Check Manage Roles and role order for ' + failed.join(', '));
   return i.editReply({ content: lines.join('\n'), allowedMentions: { parse: [] } });
 }

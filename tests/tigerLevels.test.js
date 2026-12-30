@@ -91,7 +91,17 @@ test('four slash commands serialize and deny non-admin edits with private replie
   const i = { guild, user:member.user, client:{tigerLevels:bot}, isChatInputCommand:()=>true,
     memberPermissions:{has:()=>false}, deferReply:async opts=>assert.equal(opts.flags,64),
     editReply:async value=>value, options:{getSubcommand:()=>null, getUser:()=>null, getInteger:()=>null} };
-  assert.match((await command.execute({...i,commandName:'level'})).content,/Level 0/);
+  await bot.update(member, 'add', 3);
+  for (const c of all) {
+    const name = c.data.name;
+    i.options.getSubcommand = () => name === 'xp' ? 'view' : null;
+    const reply = await c.execute({...i,commandName:name});
+    const [file] = reply.files;
+    assert.equal(file.attachment.toString('ascii', 1, 4), 'PNG');
+    assert.equal(file.attachment.readUInt32BE(16), 800);
+    assert.equal(file.attachment.readUInt32BE(20), name === 'leaderboard' ? 151 : 200);
+    assert.match(file.description, /Level 0/);
+  }
   for (const name of ['add','remove','level','xp','member']) {
     i.options.getSubcommand = () => name;
     assert.match(await all[2].execute({...i,commandName:'xp'}),/administrators/);
