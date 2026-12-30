@@ -58,7 +58,7 @@ test('per-word chat, booster carry, concurrency and persistent cooldown', async 
   const m = add('2');
   m.roles.cache.add('1531164375472144455');
   assert.equal(words('ok yes yes <@123> https://example.org 1234'), 1);
-  const msg = { member:m, guild, author:m.user, content:'one two three four five', createdTimestamp:100000 };
+  const msg = { channelId: '1504946935197597878', member:m, guild, author:m.user, content:'one two three four five', createdTimestamp:100000 };
   await Promise.all([bot.message(msg),bot.message(msg)]);
   assert.equal((await bot.update(m)).total,5);
   const fresh = new TigerLevels(db);
@@ -166,4 +166,21 @@ test('startup paginates REST members without gateway requests or partial imports
   assert.deepEqual(calls, [undefined, '1000', undefined, '1000']);
   assert.deepEqual((await bot.top(guild)).map(([id,r]) => [id,r.total]),
     [['1001', floorXP(15)], ['1', floorXP(3)]]);
+});
+
+test('only the three exact XP channels count and ignored messages never consume cooldown', async () => {
+  const {guild, add, bot, data} = fixture();
+  const member = add('123');
+  const msg = { member, guild, author: member.user, content: 'hello world', createdTimestamp: 100000 };
+  for (const channelId of ['999', undefined, '1504946935197597879']) {
+    await bot.message({ ...msg, channelId, channel: { parentId: '1504946935197597878' } });
+  }
+  assert.equal(data.size, 0);
+  const channels = ['1504946935197597878', '1526319312078372974', '1583210226184626236'];
+  for (const [index, channelId] of channels.entries()) {
+    const createdTimestamp = msg.createdTimestamp + index * 60000;
+    await bot.message({ ...msg, channelId: '999', createdTimestamp });
+    const result = await bot.message({ ...msg, channelId, createdTimestamp });
+    assert.equal(result.total, (index + 1) * 2);
+  }
 });
