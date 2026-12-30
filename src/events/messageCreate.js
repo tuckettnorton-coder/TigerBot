@@ -450,6 +450,7 @@ async function handlePrefixCommand(message, client) {
     const parsed = parsePrefixCommand(message.content, prefix);
     
     if (!parsed) {
+      client.tigerLevels?.message(message).catch(error => logger.error("Message XP failed", error));
       return; 
     }
 

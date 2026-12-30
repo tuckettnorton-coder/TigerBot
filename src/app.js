@@ -1,4 +1,5 @@
 ﻿import 'dotenv/config';
+import { TigerLevels } from './services/tigerLevels.js';
 import { TeamStats } from './services/teamStats.js';
 import { updateRosters } from './services/teamStatsPanel.js';
 import { Client, Collection, GatewayIntentBits } from 'discord.js';
@@ -110,6 +111,8 @@ class TitanBot extends Client {
       await this.loadHandlers();
       startupLog('Handlers loaded');
 
+      this.tigerLevels = new TigerLevels(this.db);
+      this.tigerLevels.install(this);
       this.teamStats = new TeamStats();
       this.teamStats.install(this, updateRosters);
       initializeMusic(this);

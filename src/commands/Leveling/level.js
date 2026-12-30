@@ -1,0 +1,72 @@
+import { SlashCommandBuilder, MessageFlags, PermissionFlagsBits } from 'discord.js';
+import { configured, progress, rewards } from '../../services/tigerLevels.js';
+
+const command = (name, description) => new SlashCommandBuilder()
+  .setName(name).setDescription(description).setDMPermission(false);
+const target = required => option => option.setName('member').setDescription('Server member').setRequired(required);
+const number = n => n.toLocaleString('en-US');
+
+async function execute(i) {
+  if (!i.isChatInputCommand?.()) return;
+  await i.deferReply({ flags: MessageFlags.Ephemeral });
+  const levels = i.client.tigerLevels;
+  if (!configured(i.guild)) return i.editReply('Level rewards are not configured here.');
+  if (i.commandName === 'leaderboard') {
+    const rows = await levels.top(i.guild);
+    const lines = rows.map(([id, row], index) =>
+      '**' + (index + 1) + '.** <@' + id + '> · Level ' + progress(row.total).level + ' · ' + number(row.total) + ' XP');
+    return i.editReply({ content: '**Tiger Market • Top 10**\n' + (lines.join('\n') || 'No XP earned yet.'),
+      allowedMentions: { parse: [] } });
+  }
+  const sub = i.options.getSubcommand(false);
+  const editing = i.commandName === 'xp' && sub !== 'view';
+  if (editing && !i.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
+    return i.editReply('Only administrators can change XP or levels.');
+  }
+  const user = i.options.getUser('member', editing) || i.user;
+  if (user.bot) return i.editReply('Bots do not earn XP.');
+  const member = await i.guild.members.fetch(user.id);
+  let result;
+  try {
+    result = await levels.update(member, sub || 'view', i.options.getInteger('amount') ?? 0);
+  } catch (error) {
+    if (error instanceof RangeError) return i.editReply(error.message);
+    throw error;
+  }
+  const { level, xp, needed, total, rank, failed } = result;
+  const next = rewards.find(([at]) => at > level);
+  const lines = [
+    editing ? '**Level updated**' : '**Tiger Market • Level ' + level + '**',
+    '<@' + member.id + '> · ' + (rank ? 'Rank #' + rank : 'Level ' + level),
+    number(xp) + ' / ' + number(needed) + ' XP · ' + number(needed - xp) + ' XP to level ' + (level + 1),
+    '**Total XP** ' + number(total),
+    next ? 'Next reward at level ' + next[0] + ' · <@&' + next[1] + '>' : 'All level rewards earned.'
+  ];
+  if (failed?.length) lines.push('XP saved. Check Manage Roles and role order for ' + failed.join(', '));
+  return i.editReply({ content: lines.join('\n'), allowedMentions: { parse: [] } });
+}
+
+function lookup(name) {
+  return { global: true, data: command(name, 'Privately check your level, XP, rank and next reward')
+    .addUserOption(target(false)), execute };
+}
+const change = (name, desc, max = 1000000) => sub => sub.setName(name).setDescription(desc)
+  .addUserOption(target(true)).addIntegerOption(o => o.setName('amount').setDescription('New value or amount')
+    .setMinValue(name === 'add' || name === 'remove' ? 1 : 0).setMaxValue(max).setRequired(true));
+
+const xp = command('xp', 'View XP or manage member progress')
+  .addSubcommand(s => s.setName('view').setDescription('Check XP and level').addUserOption(target(false)))
+  .addSubcommand(change('add', 'Admin • Give a member XP'))
+  .addSubcommand(change('remove', 'Admin • Deduct XP and update level roles'))
+  .addSubcommandGroup(g => g.setName('set').setDescription('Admin • Set progress')
+    .addSubcommand(change('xp', 'Set XP within the current level', 100000000))
+    .addSubcommand(change('level', 'Set a member to the beginning of a level', 1000)))
+  .addSubcommandGroup(g => g.setName('reset').setDescription('Admin • Reset progress')
+    .addSubcommand(s => s.setName('member').setDescription('Clear one member’s XP and level rewards')
+      .addUserOption(target(true))));
+
+export default lookup('level');
+export const globalCommands = [
+  lookup('rank'), { data: xp, execute },
+  { data: command('leaderboard', 'Privately see the ten highest XP totals'), execute }
+];
