@@ -14,6 +14,32 @@ import { sendSchematicRenderToChannel } from '../../commands/Tools/render.js';
 import { logger } from '../../utils/logger.js';
 import { spawnerOpeningPriceFields, buildingOpeningPriceFields, diggingOpeningPriceFields, ticketPanelField } from '../../utils/ticket/openingPanel.js';
 
+async function postBuildingSchematic(channel, draft) {
+  // The modal's signed URL expires. Keep the original in a separate ticket
+  // message so edits to the preview never replace the downloadable file.
+  try {
+    const url = new URL(draft.schematicUrl);
+    if (url.protocol !== 'https:' || url.hostname !== 'cdn.discordapp.com' ||
+        !/^\/(ephemeral-)?attachments\//.test(url.pathname)) throw new Error();
+    const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(20_000) });
+    if (!response.ok) throw new Error();
+    const attachment = Buffer.from(await response.arrayBuffer());
+    if (!attachment.length || attachment.length !== draft.schematicSize) throw new Error();
+    const posted = await channel.send({
+      content: '📐 **Original schematic** — Download the attached file.',
+      files: [{ attachment, name: draft.schematicName || 'schematic' }],
+      allowedMentions: { parse: [] }
+    });
+    const file = posted.attachments.first();
+    if (!file) throw new Error();
+    return file;
+  } catch (error) {
+    logger.warn('Could not save building schematic in ticket ' + channel.id + ' (' + (error?.code || error?.name || 'unknown') + ')');
+    await channel.send('⚠️ TigerBot could not save the original schematic. Please attach it directly in this ticket.').catch(() => {});
+    return null;
+  }
+}
+
 const REGION_LABELS={west:'West',east:'East',ocean:'Oceania',asia:'Asia',europe:'Europe',none:'None'};
 function yesNoMenu(customId,placeholder){return new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(customId).setPlaceholder(placeholder).addOptions(new StringSelectMenuOptionBuilder().setLabel('Yes').setDescription('Yes').setValue('yes').setEmoji('✅'),new StringSelectMenuOptionBuilder().setLabel('No').setDescription('No').setValue('no').setEmoji('❌')));}
 function money(value){return `$${Number(value).toFixed(2)}`;}
@@ -71,8 +97,9 @@ export default { name:'ticket_form', async execute(interaction,client,args){try{
      const schematic=args?.[2],area=args?.[3],dig=args?.[4],good=args?.[5],region=args?.[6]||'none';const ign=dig==='yes'?draft.ign:interaction.fields.getTextInputValue('ign').trim();if(!draft.whatBuilt||!ign||typeof draft.isFarm!=='boolean'||(schematic==='yes'&&!draft.schematicUrl))return interaction.reply({content:'❌ Your building ticket session expired. Please start the ticket again.',ephemeral:true});
      const building=draft.isFarm?calculateBuildingPrice({isFarm:true,dailyFarmAmount:draft.priceInput}):null;
      let digging=null;if(dig==='yes'){if(!draft.areaSize)return interaction.reply({content:'❌ Digging area information is missing. Please start again.',ephemeral:true});digging=calculateDiggingPrice({areaSize:draft.areaSize,goodCoords:good==='yes',customRegion:region!=='none'});}
-     const answers={what_built:draft.whatBuilt,is_farm:draft.isFarm?'Yes':'No',price_value:draft.isFarm?draft.priceInput:'—',schematic:schematic==='yes'?'Yes':'No',schematic_url:schematic==='yes'?draft.schematicUrl:undefined,schematic_name:schematic==='yes'?draft.schematicName:undefined,area_dug:area==='yes'?'Yes':'No',digging_requested:dig==='yes'?'Yes':'No',digging_area_size:dig==='yes'?(draft.areaSize||'—'):'—',good_coords:dig==='yes'?(good==='yes'?'Yes':'No'):'—',region:dig==='yes'?REGION_LABELS[region]:'—',ign};
+     const answers={what_built:draft.whatBuilt,is_farm:draft.isFarm?'Yes':'No',price_value:draft.isFarm?draft.priceInput:'—',schematic:schematic==='yes'?'Yes':'No',area_dug:area==='yes'?'Yes':'No',digging_requested:dig==='yes'?'Yes':'No',digging_area_size:dig==='yes'?(draft.areaSize||'—'):'—',good_coords:dig==='yes'?(good==='yes'?'Yes':'No'):'—',region:dig==='yes'?REGION_LABELS[region]:'—',ign};
      const panelFields = [
+       ...(schematic === 'yes' ? [ticketPanelField('Schematic File', 'See the attachment below in this ticket.', false)] : []),
        ...(building ? buildingOpeningPriceFields(building, formatResult) : []),
        ...(digging ? diggingOpeningPriceFields(digging) : []),
        ...(building && digging ? [ticketPanelField('Combined Total', `**${formatResult(building.total + digging.total)}**`, false)] : []),
@@ -82,16 +109,12 @@ export default { name:'ticket_form', async execute(interaction,client,args){try{
      try{await interaction.deferReply({ephemeral:true});result=await createTicketChannel({guild:interaction.guild,user:interaction.user,typeId,answers,panelFields});}catch(error){draft.completing=false;throw error;}
      clearBuildingDraft(interaction.guildId,interaction.user.id,sessionId);
      if(result.existing)return interaction.editReply(result.limitMessage);
-     if(schematic==='yes'){
-       await result.channel.send('📐 **Schematic uploaded:** [Download '+(draft.schematicName||'schematic')+']('+draft.schematicUrl+')');
+     const original = schematic === 'yes' ? await postBuildingSchematic(result.channel, draft) : null;
+     if (original) {
        if (/\.litematic$/i.test(String(draft.schematicName || ''))) {
          const statusMessage = await result.channel.send('🎬 **Preparing your cinematic schematic preview...**\nTigerBot will render the first view now and prepare the other POV buttons in the background.').catch(() => null);
          if (statusMessage) {
-           void sendSchematicRenderToChannel(result.channel, {
-             url: draft.schematicUrl,
-             name: draft.schematicName,
-             size: draft.schematicSize
-           }, { statusMessage, ticketCinematic: true }).catch(async error => {
+           void sendSchematicRenderToChannel(result.channel, original, { statusMessage, ticketCinematic: true }).catch(async error => {
              logger.warn('Automatic building-ticket schematic render failed for ' + result.channel.id + ': ' + (error instanceof Error ? error.message : String(error)));
              await statusMessage.edit({
                content: '⚠️ Your schematic was saved to the ticket, but TigerBot could not generate its cinematic preview. Staff can still download the original file.'
@@ -102,7 +125,7 @@ export default { name:'ticket_form', async execute(interaction,client,args){try{
          await result.channel.send('ℹ️ Automatic cinematic previews currently support **.litematic** files only. Your uploaded file is still available to the building team.').catch(() => {});
        }
      }
-     const displayName=interaction.member?.displayName||interaction.user.globalName||interaction.user.username;await logTicket(interaction.guild,`🎫 **Ticket opened** • ${ticket.label} • ${displayName} • ${result.channel}`);await clearBuildingReply();const total=(building?.total||0)+(digging?.total||0);const confirmation=`✅ Ticket created: ${result.channel}${total?`\n💰 **Automatic total: ${new Intl.NumberFormat('en-US').format(total)}**`:''}`;await interaction.editReply(confirmation);clearTicketEphemeralLater(interaction);return;
+     const displayName=interaction.member?.displayName||interaction.user.globalName||interaction.user.username;await logTicket(interaction.guild,`🎫 **Ticket opened** • ${ticket.label} • ${displayName} • ${result.channel}`);await clearBuildingReply();const total=(building?.total||0)+(digging?.total||0);const confirmation=`✅ Ticket created: ${result.channel}${total?`\n💰 **Automatic total: ${new Intl.NumberFormat('en-US').format(total)}**`:''}`;await interaction.editReply(confirmation + (schematic === 'yes' && !original ? '\n⚠️ Please upload your schematic directly in the ticket. The automatic copy failed.' : ''));clearTicketEphemeralLater(interaction);return;
    }
  }
  if(typeId==='buying_selling_spawners'){const trade=args?.[1],spawnerType=args?.[2],selectedAmount=args?.[3];if(!['buy','sell'].includes(trade)||!['skeleton','creeper','irongolem','zombifiedpiglin','blaze','cow','pig'].includes(spawnerType))return interaction.reply({content:'❌ Invalid spawner ticket selection.',ephemeral:true});const amountDisplay=selectedAmount==='custom'?interaction.fields.getTextInputValue('amount').trim():(selectedAmount||interaction.fields.getTextInputValue('amount').trim());const amount=parseSpawnerAmount(amountDisplay);const answers={ign:interaction.fields.getTextInputValue('ign').trim(),buy_or_sell:trade,amount:amountDisplay,spawner_type:spawnerType};if(!answers.ign)return interaction.reply({content:'❌ Please enter your IGN.',ephemeral:true});if(amount===null||!Number.isFinite(amount)||amount<3||!Number.isInteger(amount))return interaction.reply({content:'❌ **Minimum is 3 spawners.** Please choose a valid whole-number amount of **3 or more**.',ephemeral:true});const calculation=await calculateSpawnerPrice({trade,spawnerType,amount,client,guildId:interaction.guildId});await interaction.deferReply({ephemeral:true});const result=await createTicketChannel({guild:interaction.guild,user:interaction.user,typeId,answers,panelFields:spawnerOpeningPriceFields(calculation)});if(result.existing)return interaction.editReply(result.limitMessage);const displayName=interaction.member?.displayName||interaction.user.globalName||interaction.user.username;await logTicket(interaction.guild,`🎫 **Ticket opened** • ${ticket.label} • ${displayName} • ${result.channel}`);await resetMainTicketPanel(interaction.user.id);await clearTicketEphemeral(interaction.user.id);const confirmation = trade === 'sell' ? `✅ Ticket created: ${result.channel}\n💰 **Cost without taxes: ${calculation.totalFormatted}**\n💸 **Cost with taxes (2% deducted): ${calculation.totalAfterTaxFormatted}**` : `✅ Ticket created: ${result.channel}\n💰 **Automatic total: ${calculation.totalFormatted}**`;await interaction.editReply(confirmation);clearTicketEphemeralLater(interaction);return;}
