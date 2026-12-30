@@ -204,7 +204,7 @@ export function analyze(buffer) {
     prepared.push({
       sx, sy, sz, volume, originX, originY, originZ,
       flipX: rawX < 0, flipY: rawY < 0, flipZ: rawZ < 0,
-      names, states
+      names, states, palette
     });
     minX = Math.min(minX, originX);
     minY = Math.min(minY, originY);
@@ -241,6 +241,11 @@ export function analyze(buffer) {
         name: name.replace(/^minecraft:/, ''),
         color: blockColor(name)
       };
+
+      // Keep only the visual state needed by the preview, never the entire NBT.
+      const props = region.palette[states[i]]?.Properties;
+      if (props && block.name.endsWith('_slab')) block.slab = props.type === 'top' ? 'top' : props.type === 'double' ? 'double' : 'bottom';
+      if (props && /_(log|stem|pillar)$/.test(block.name) && ['x', 'y', 'z'].includes(props.axis)) block.axis = props.axis;
 
       // Reservoir sampling keeps the preview representative even when a file
       // has more than MAX_RENDER_BLOCKS non-air blocks or several regions.
@@ -333,8 +338,8 @@ export function makePng(data, pov = 1, textureMap = new Map()) {
   const W = 2400, H = 1800;
   const pixels = Buffer.alloc(W * H * 4);
 
-  // A soft sky-to-slate backdrop makes the structure stand out without the
-  // flat, unfinished background of the old preview.
+  const preview = !data.ticketCinematic;
+  // Broad, cool studio light behind the subject, fading to navy at the edges.
   for (let y = 0; y < H; y++) {
     const t = y / Math.max(1, H - 1);
     const r = Math.round(24 + t * 12);
@@ -342,6 +347,16 @@ export function makePng(data, pov = 1, textureMap = new Map()) {
     const b = Math.round(42 + t * 13);
     for (let x = 0; x < W; x++) {
       const i = (y * W + x) * 4;
+      if (preview) {
+        const dx = (x / W - 0.47) * 1.45;
+        const dy = (t - 0.47) * 1.65;
+        const glow = Math.max(0, 1 - dx * dx - dy * dy) ** 2;
+        pixels[i] = 13 + 39 * glow;
+        pixels[i + 1] = 21 + 59 * glow;
+        pixels[i + 2] = 38 + 68 * glow;
+        pixels[i + 3] = 255;
+        continue;
+      }
       pixels[i] = r;
       pixels[i + 1] = g;
       pixels[i + 2] = b;
@@ -367,14 +382,17 @@ export function makePng(data, pov = 1, textureMap = new Map()) {
   const sceneBlocks = getPovSceneBlocks(data, povIndex);
   let sceneMinX = Infinity, sceneMinZ = Infinity;
   let sceneMaxX = -Infinity, sceneMaxZ = -Infinity;
+  let sceneMinY = preview && sceneBlocks.length ? Infinity : 0;
   let sceneHeight = 1;
   for (const block of sceneBlocks) {
     sceneMinX = Math.min(sceneMinX, block.x);
     sceneMinZ = Math.min(sceneMinZ, block.z);
     sceneMaxX = Math.max(sceneMaxX, block.x + 1);
     sceneMaxZ = Math.max(sceneMaxZ, block.z + 1);
+    sceneMinY = Math.min(sceneMinY, block.y);
     sceneHeight = Math.max(sceneHeight, block.y + 1);
   }
+  sceneHeight -= sceneMinY;
   if (!Number.isFinite(sceneMinX)) {
     sceneMinX = 0; sceneMinZ = 0;
     sceneMaxX = sx; sceneMaxZ = sz;
@@ -397,15 +415,16 @@ export function makePng(data, pov = 1, textureMap = new Map()) {
   const horizontalSpan = viewWidth + viewDepth;
   const halfMax = Math.max(1, horizontalSpan);
   const heightMax = Math.max(1, sceneHeight + horizontalSpan / 2);
+  const aspect = preview ? Math.sqrt(3) : 1;
   const unit = Math.max(0.00001, Math.min(
-    27,
-    (W - 180) * 2 / halfMax,
+    preview ? Infinity : 27,
+    (W - 180) * 2 / (halfMax * aspect),
     (H - 180) / heightMax
   ));
   const half = unit / 2;
-  const projectedWidth = horizontalSpan * half;
+  const projectedWidth = horizontalSpan * half * aspect;
   const projectedHeight = sceneHeight * unit + horizontalSpan * half;
-  const xOffset = (W - projectedWidth) / 2 + viewDepth * half;
+  const xOffset = (W - projectedWidth) / 2 + viewDepth * half * aspect;
   // From underneath, invert the horizontal-depth projection while keeping
   // vertical world height moving toward the top of the image.
   const yOffset = isUnder
@@ -413,10 +432,11 @@ export function makePng(data, pov = 1, textureMap = new Map()) {
     : (H - projectedHeight) / 2 + sceneHeight * unit;
   const pt = (x, y, z) => {
     const [viewX, viewZ] = rotate(x, z);
+    y -= sceneMinY;
     const localX = viewX - minViewX;
     const localZ = viewZ - minViewZ;
     return [
-      xOffset + (localX - localZ) * half,
+      xOffset + (localX - localZ) * half * aspect,
       isUnder
         ? yOffset - (localX + localZ) * half - y * unit
         : yOffset + (localX + localZ) * half - y * unit
@@ -438,7 +458,7 @@ export function makePng(data, pov = 1, textureMap = new Map()) {
 
   // A subtle ground shadow anchors the build rather than leaving it floating.
   const shadowRx = Math.max(10, Math.min(W * 0.34, projectedWidth * 0.52));
-  const shadowRy = Math.max(3, Math.min(25, shadowRx * 0.07));
+  const shadowRy = Math.max(3, Math.min(preview ? 85 : 25, shadowRx * (preview ? 0.09 : 0.07)));
   const shadowCy = Math.min(H - 2, (H + projectedHeight) / 2 + 14);
   const shadowTop = Math.max(0, Math.floor(shadowCy - shadowRy));
   const shadowBottom = Math.min(H - 1, Math.ceil(shadowCy + shadowRy));
@@ -455,7 +475,22 @@ export function makePng(data, pov = 1, textureMap = new Map()) {
   }
 
   const key = (x, y, z) => x + ',' + y + ',' + z;
-  const occupied = new Set(sceneBlocks.map(block => key(block.x, block.y, block.z)));
+  const plant = /^(sugar_cane|short_grass|tall_grass|fern|large_fern|wheat|carrots|potatoes|beetroots|seagrass|kelp|kelp_plant|poppy|dandelion|[a-z_]+_sapling)$/;
+  const translucent = /^(water|glass|.*_glass|.*_leaves|ice)$/;
+  function bounds(block) {
+    if (!preview) return [0, 1];
+    if (block.name?.endsWith('_slab') && block.slab !== 'double') {
+      return block.slab === 'top' ? [0.5, 1] : [0, 0.5];
+    }
+    if (block.name?.endsWith('_carpet') || block.name === 'lily_pad') return [0, 1 / 16];
+    if (block.name === 'farmland' || block.name === 'dirt_path') return [0, 15 / 16];
+    return [0, 1];
+  }
+  const occupied = new Map();
+  for (const block of sceneBlocks) {
+    if (preview && plant.test(block.name)) continue;
+    occupied.set(key(block.x, block.y, block.z), block);
+  }
   const faces = [];
 
   // Draw only block faces oriented toward this camera. As the POV changes,
@@ -464,50 +499,72 @@ export function makePng(data, pov = 1, textureMap = new Map()) {
     const x = block.x, y = block.y, z = block.z;
     const color = block.color || '#a8a8a8';
     const name = block.name || 'unknown';
-    const base = { x, y, z, color, name };
-    const topLeft = pt(x, y + 1, z);
-    const topRight = pt(x + 1, y + 1, z);
-    const topFront = pt(x + 1, y + 1, z + 1);
-    const topBack = pt(x, y + 1, z + 1);
-    const bottomLeft = pt(x, y, z);
-    const bottomRight = pt(x + 1, y, z);
-    const bottomFront = pt(x + 1, y, z + 1);
-    const bottomBack = pt(x, y, z + 1);
+    const base = { x, y, z, color, name, axis: preview ? block.axis : null };
     const [depthX, depthZ] = rotate(x + 0.5, z + 0.5);
     const depth = (depthX - minViewX) + (depthZ - minViewZ) + (isUnder ? -y : y) * 0.001;
 
-    if (sideVisible(1, 0) && !occupied.has(key(x + 1, y, z))) {
+    // Two upright, double-sided planes. No horizontal cap or hidden soil.
+    if (preview && plant.test(name)) {
+      for (const a of [0.14, 0.86]) {
+        const b = 1 - a;
+        faces.push({ ...base, face: 'plant', side: '+z', depth, order: 0,
+          points: [pt(x + a, y + 1, z + 0.14), pt(x + b, y + 1, z + 0.86),
+            pt(x + b, y, z + 0.86), pt(x + a, y, z + 0.14)] });
+      }
+      continue;
+    }
+    const [lo, hi] = bounds(block);
+    function hidden(nx, ny, nz) {
+      const other = occupied.get(key(nx, ny, nz));
+      if (!other) return false;
+      if (!preview) return true;
+      if (other.name !== name && translucent.test(other.name)) return false;
+      const [bottom, top] = bounds(other);
+      if (ny > y) return hi === 1 && bottom === 0;
+      if (ny < y) return lo === 0 && top === 1;
+      return bottom <= lo && top >= hi;
+    }
+    const topLeft = pt(x, y + hi, z);
+    const topRight = pt(x + 1, y + hi, z);
+    const topFront = pt(x + 1, y + hi, z + 1);
+    const topBack = pt(x, y + hi, z + 1);
+    const bottomLeft = pt(x, y + lo, z);
+    const bottomRight = pt(x + 1, y + lo, z);
+    const bottomFront = pt(x + 1, y + lo, z + 1);
+    const bottomBack = pt(x, y + lo, z + 1);
+
+    if (sideVisible(1, 0) && !hidden(x + 1, y, z)) {
       faces.push({
         ...base, face: 'x', side: '+x', depth, order: 0,
         points: [topRight, topFront, bottomFront, bottomRight]
       });
     }
-    if (sideVisible(-1, 0) && !occupied.has(key(x - 1, y, z))) {
+    if (sideVisible(-1, 0) && !hidden(x - 1, y, z)) {
       faces.push({
         ...base, face: 'x', side: '-x', depth, order: 0,
         points: [topLeft, topBack, bottomBack, bottomLeft]
       });
     }
-    if (sideVisible(0, 1) && !occupied.has(key(x, y, z + 1))) {
+    if (sideVisible(0, 1) && !hidden(x, y, z + 1)) {
       faces.push({
         ...base, face: 'z', side: '+z', depth, order: 1,
         points: [topBack, topFront, bottomFront, bottomBack]
       });
     }
-    if (sideVisible(0, -1) && !occupied.has(key(x, y, z - 1))) {
+    if (sideVisible(0, -1) && !hidden(x, y, z - 1)) {
       faces.push({
         ...base, face: 'z', side: '-z', depth, order: 1,
         points: [topLeft, topRight, bottomRight, bottomLeft]
       });
     }
     if (isUnder) {
-      if (!occupied.has(key(x, y - 1, z))) {
+      if (!hidden(x, y - 1, z)) {
         faces.push({
           ...base, face: 'bottom', side: 'bottom', depth, order: 2,
           points: [bottomLeft, bottomRight, bottomFront, bottomBack]
         });
       }
-    } else if (!occupied.has(key(x, y + 1, z))) {
+    } else if (!hidden(x, y + 1, z)) {
       faces.push({
         ...base, face: 'top', side: 'top', depth, order: 2,
         points: [topLeft, topRight, topFront, topBack]
@@ -637,36 +694,23 @@ export function makePng(data, pov = 1, textureMap = new Map()) {
     return light(color, getMinecraftFaceLight(modelFaceName));
   }
 
-  function sampleVanillaTexture(blockName, faceName, u, v, modelFaceName = faceName) {
-    const normalizedName = String(blockName || 'unknown')
-      .replace(/^minecraft:/, '')
-      .replace(/\[.*$/, '')
-      .toLowerCase();
-    const modelFace = textureMap.get('blockface:' + normalizedName + ':' + modelFaceName);
-    const modelTextureName = typeof modelFace === 'string' ? modelFace : modelFace?.texture;
-    const fallbackTextureName = getBlockTextureName(blockName, faceName);
-    const texture = (modelTextureName && textureMap.get(modelTextureName)) ||
-      textureMap.get(fallbackTextureName);
-    if (!texture || !texture.width || !texture.height || !texture.pixels) return null;
-
+  function sampleVanillaTexture(texture, modelFace, u, v) {
+    const frameHeight = preview && texture.height % texture.width === 0 ? texture.width : texture.height;
     const [textureU, textureV] = mapBlockFaceUv(u, v, typeof modelFace === 'object' ? modelFace : null);
     const tx = Math.max(0, Math.min(
       texture.width - 1,
       Math.floor(Math.max(0, Math.min(0.999999, textureU / 16)) * texture.width)
     ));
     const ty = Math.max(0, Math.min(
-      texture.height - 1,
-      Math.floor(Math.max(0, Math.min(0.999999, textureV / 16)) * texture.height)
+      frameHeight - 1,
+      Math.floor(Math.max(0, Math.min(0.999999, textureV / 16)) * frameHeight)
     ));
     const at = (ty * texture.width + tx) * 4;
     return [
       texture.pixels[at],
       texture.pixels[at + 1],
       texture.pixels[at + 2],
-      texture.pixels[at + 3],
-      typeof modelFace === 'object' && Number.isInteger(modelFace.tintindex)
-        ? modelFace.tintindex
-        : null
+      texture.pixels[at + 3]
     ];
   }
 
@@ -713,7 +757,20 @@ export function makePng(data, pov = 1, textureMap = new Map()) {
           : face.side === '-x' ? 'west'
             : face.side === '+z' ? 'south'
               : 'north';
-    const faceLight = getMinecraftFaceLight(modelFaceName);
+    const upright = face.face === 'plant';
+    const faceLight = upright ? 1 : getMinecraftFaceLight(modelFaceName);
+    const name = face.name.replace(/^minecraft:/, '').split('[')[0].toLowerCase();
+    const endGrain = face.axis && (face.axis === 'y' ? textureFace !== 'side' : face.axis === face.face);
+    const surface = face.axis ? (endGrain ? 'top' : 'side') : textureFace;
+    const modelFace = !face.axis && textureMap.get('blockface:' + name + ':' + modelFaceName);
+    const modelTexture = typeof modelFace === 'string' ? modelFace : modelFace?.texture;
+    const texture = (modelTexture && textureMap.get(modelTexture)) || textureMap.get(getBlockTextureName(name, surface));
+    const rotateGrain = face.axis && face.axis !== 'y' && !endGrain &&
+      (textureFace === 'side' || face.axis === 'x');
+    const defaultTint = preview && /^(sugar_cane|short_grass|fern|water)$/.test(name) ? 0 : null;
+    const faceTint = getVanillaTintRgb(face.name, modelFace?.tintindex ?? defaultTint);
+    const fallback = new Map();
+    const count = upright ? 16 : Math.max(2, Math.min(16, Math.floor(unit / 1.55)));
 
     for (let y = minY; y <= maxY; y++) {
       const scanY = y + 0.5;
@@ -735,10 +792,13 @@ export function makePng(data, pov = 1, textureMap = new Map()) {
           const u = (dx * vy - dy * vx) / determinant;
           const v = (ux * dy - uy * dx) / determinant;
           const at = (y * W + x) * 4;
-          const sample = sampleVanillaTexture(face.name, textureFace, u, v, modelFaceName);
+          const sample = texture?.width && texture.height && texture.pixels
+            ? sampleVanillaTexture(texture, modelFace, rotateGrain ? v : u, rotateGrain ? 1 - u : v)
+            : null;
 
           if (sample) {
-            const tint = getVanillaTintRgb(face.name, sample[4]);
+            if (!sample[3]) continue;
+            const tint = faceTint;
             const tintR = tint ? tint[0] / 255 : 1;
             const tintG = tint ? tint[1] / 255 : 1;
             const tintB = tint ? tint[2] / 255 : 1;
@@ -749,8 +809,33 @@ export function makePng(data, pov = 1, textureMap = new Map()) {
             pixels[at + 2] = Math.round(pixels[at + 2] * (1 - alpha) + Math.min(255, sample[2] * tintB * faceLight) * alpha);
             pixels[at + 3] = 255;
           } else {
-            const color = textureColor(face.face, face, u, v);
-            const rgb = hexRgb(color);
+            // Cache procedural texels so zoomed previews don't compute colors per screen pixel.
+            const tx = Math.min(count - 1, Math.max(0, Math.floor(u * count)));
+            const ty = Math.min(count - 1, Math.max(0, Math.floor(v * count)));
+            const index = ty * count + tx;
+            let rgb = fallback.get(index);
+            if (!rgb) {
+              if (upright) {
+                const col = tx, row = ty;
+                const stalk = col % 5;
+                if (name === 'sugar_cane') {
+                  if (col < 1 || col > 14 || (stalk !== 2 && stalk !== 3 && (row + col) % 7 > 1)) continue;
+                  rgb = row % 8 === 6 ? [76, 131, 48] : stalk === 2 ? [168, 211, 86] : [114, 176, 59];
+                } else {
+                  if (row < (col * 7) % 9 || col % 4 === 0) continue;
+                  rgb = col % 2 ? [95, 152, 54] : [138, 186, 68];
+                }
+              } else {
+                const materialFace = face.axis ? surface : face.face;
+                rgb = hexRgb(textureColor(materialFace, face, rotateGrain ? v : u, rotateGrain ? 1 - u : v));
+              }
+              fallback.set(index, rgb);
+            }
+            if (preview && (name === 'water' || name.endsWith('glass'))) {
+              const edge = Math.min(u, v, 1 - u, 1 - v) < 0.06;
+              blendPixel(x, y, rgb, name === 'water' ? 0.68 : edge ? 0.72 : 0.16);
+              continue;
+            }
             pixels[at] = rgb[0];
             pixels[at + 1] = rgb[1];
             pixels[at + 2] = rgb[2];
@@ -832,7 +917,7 @@ async function prepareRenderPovImages(id, data, textureMap, updateComponents) {
     try {
       await getOrCreateRenderPng(id, pov, () =>
         runRenderWorker('render', {
-          data: { size: data.size, blocks: data.blocks },
+          data: { size: data.size, blocks: data.blocks, ticketCinematic: data.ticketCinematic },
           pov,
           textureMap
         })
@@ -916,9 +1001,10 @@ export async function createSchematicRender(file, { ticketCinematic = false } = 
   if (!data) throw new Error('The schematic could not be analyzed.');
 
   const textureMap = await loadVanillaTextureMap(data);
+  data.ticketCinematic = ticketCinematic;
   const materialId = randomUUID();
   const png = await runRenderWorker('render', {
-    data: { size: data.size, blocks: data.blocks },
+    data: { size: data.size, blocks: data.blocks, ticketCinematic: data.ticketCinematic },
     pov: 1,
     textureMap
   });
