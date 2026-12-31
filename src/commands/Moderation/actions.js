@@ -9,7 +9,7 @@ export default {
   useDiscordCommandPermissions: true,
   data: addHistoryOptions(new SlashCommandBuilder()
     .setName('actions')
-    .setDescription('Privately review a user’s moderation and ticket history')
+    .setDescription('Review moderation history and download ticket transcripts privately')
     .setDMPermission(false)
     .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers), 'user'),
 

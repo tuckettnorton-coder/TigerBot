@@ -63,13 +63,14 @@ export async function memberActions(db, guildId, userId) {
     if (ticket.ownerId !== userId) return;
     const code = ticket.code ? '#' + ticket.code : 'ID ' + ticket.ticketId;
     const service = ticket.service || ticket.section || 'Ticket';
-    rows.push({ at: time(ticket.createdAt), title: 'Ticket opened · ' + code,
+    rows.push({ ticket: { id: ticket.ticketId, code, service, status: ticket.status, closedAt: time(ticket.changes?.find(c => c.type === 'close')?.at) },
+      at: time(ticket.createdAt), title: 'Ticket opened · ' + code,
       detail: clean(service) + ' · ' + (ticket.status || 'Unknown status'), reason: ticket.openingReason });
     for (const change of ticket.changes || []) {
       const renamed = change.type === 'rename';
       let detail = 'By ' + person(change.actorId);
       if (renamed) detail += ' · ' + clean(change.oldName) + ' → ' + clean(change.newName);
-      rows.push({ at: time(change.at), title: (renamed ? 'Ticket renamed · ' : 'Ticket closed · ') + code,
+      rows.push({ ticketChange: true, at: time(change.at), title: (renamed ? 'Ticket renamed · ' : 'Ticket closed · ') + code,
         detail, reason: change.reason });
     }
   });
