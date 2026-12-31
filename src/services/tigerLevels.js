@@ -58,6 +58,7 @@ export class TigerLevels {
     this.db = db;
     this.books = new Map();
     this.roleJobs = new Map();
+    this.pendingRoles = new Map();
   }
 
   // One serialized write per guild, including a single batched role import.
@@ -111,10 +112,11 @@ export class TigerLevels {
     const active = await this.run(guild, rows => {
       let changed = false;
       for (const m of members.values()) {
-        if (m.user.bot || rows[m.id]?.seeded) continue;
+        if (m.user.bot) continue;
+        const old = rows[m.id];
         const min = floorXP(roleLevel(m));
-        if (!min && !rows[m.id]) continue;
-        rows[m.id] = { total: Math.max(min, rows[m.id]?.total || 0), seeded: true };
+        if ((!min && !old) || (old?.seeded && old.total >= min)) continue;
+        rows[m.id] = { ...old, total: Math.max(min, old?.total || 0), seeded: true };
         changed = true;
       }
       return { changed, value: Object.keys(rows) };
@@ -133,14 +135,16 @@ export class TigerLevels {
     const result = await this.run(member.guild, rows => {
       const old = rows[member.id] || { total: 0 };
       const row = { ...old };
-      if (!row.seeded) row.total = Math.max(row.total, floorXP(roleLevel(member)));
-      if (action === 'chat') {
+      if (!row.seeded || action === 'join') row.total = Math.max(row.total, floorXP(roleLevel(member)));
+      if (action === 'grant') {
+        row.total = Math.max(row.total, floorXP(amount));
+      } else if (action === 'chat') {
         if (row.last && time - row.last < 60000) return {};
         row.last = time;
         row.bonus = (row.bonus || 0) + (member.roles.cache.has(boosterRole) ? amount : 0);
         row.total += amount + Math.floor(row.bonus / 10);
         row.bonus %= 10;
-      } else if (action !== 'view') {
+      } else if (action !== 'view' && action !== 'join') {
         const previous = row.total;
         row.total = adjust(previous, action, amount);
         if (row.total < previous) row.corrected = true;
@@ -173,7 +177,20 @@ export class TigerLevels {
         if (member.roles.cache.has(id) === earned) continue;
         try {
           if (!member.guild.roles.cache.get(id)?.editable) throw new Error('Check role hierarchy and Manage Roles');
-          await member.roles[earned ? 'add' : 'remove'](id, 'Tiger Market level ' + level);
+          // Gateway events can arrive before or after the REST response.
+          const token = key + ':' + id;
+          const pending = { earned };
+          this.pendingRoles.set(token, pending);
+          const clear = () => {
+            if (this.pendingRoles.get(token) === pending) this.pendingRoles.delete(token);
+          };
+          try {
+            await member.roles[earned ? 'add' : 'remove'](id, 'Tiger Market level ' + level);
+            setTimeout(clear, 30000).unref();
+          } catch (error) {
+            clear();
+            throw error;
+          }
         } catch (err) {
           console.warn('Level role sync failed', member.id, id, err.message);
           failed.push(id);
@@ -186,6 +203,25 @@ export class TigerLevels {
     });
     this.roleJobs.set(key, tail);
     return job;
+  }
+
+  async rolesChanged(before, member) {
+    if (member.user.bot || !configured(member.guild)) return;
+    let external = false;
+    for (const [, id] of rewards) {
+      const has = member.roles.cache.has(id);
+      if (before.roles.cache.has(id) === has) continue;
+      const token = member.guild.id + ':' + member.id + ':' + id;
+      const pending = this.pendingRoles.get(token);
+      this.pendingRoles.delete(token);
+      if (pending?.earned !== has) external = true;
+    }
+    if (!external) return;
+
+    const previous = roleLevel(before);
+    const current = roleLevel(member);
+    // A lower role change must never erase progress above the highest reward.
+    return this.update(member, current < previous ? 'level' : 'grant', current);
   }
 
   async message(m) {
@@ -215,6 +251,7 @@ export class TigerLevels {
     client.once('clientReady', () => {
       for (const guild of client.guilds.cache.values()) start(guild);
     });
-    client.on('guildMemberAdd', m => this.update(m).catch(console.error));
+    client.on('guildMemberAdd', m => this.update(m, 'join').catch(console.error));
+    client.on('guildMemberUpdate', (before, member) => this.rolesChanged(before, member).catch(console.error));
   }
 }
