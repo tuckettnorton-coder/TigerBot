@@ -1,3 +1,4 @@
+import { rewards as levelRewards } from './tigerLevels.js';
 import { STAFF_ACTIVITY_ROLES, tracksStaff } from '../config/staffActivity.js';
 import { isGuildAdmin } from '../utils/guildAccess.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -6,6 +7,7 @@ export const ALLOWED_ROLE_IDS = Object.freeze([
   '1572739717349380106', '1572736966326231101', '1529641819040645341',
   '1580003875375550595', '1513948994898759911', '1571057203388092566',
   '1571059236790599740', '1508954719006232806', '1585461267785846784',
+  ...levelRewards.map(([, id]) => id),
 ]);
 export const ROLE_LOG_CHANNEL_ID = '1584363054680907907';
 export const ROLE_LOG_STAFF_ID = '1513634231480483991';
