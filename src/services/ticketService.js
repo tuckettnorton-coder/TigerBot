@@ -1,3 +1,4 @@
+import { startTicketReminder } from './ticketReminders.js';
 import { isGuildAdmin } from '../utils/guildAccess.js';
 import {
   ActionRowBuilder,
@@ -390,6 +391,8 @@ async function createTicketChannelUnlocked({ guild, user, typeId, answers = {}, 
     content: welcomeText,
     allowedMentions: { users: [user.id, ...supportUsers], roles: allowedRoleIds },
   });
+  await startTicketReminder(channel, user.id, welcomeText, supportUsers)
+    .catch(error => console.warn('Could not persist ticket reminder', channel.id, error));
   const opening = await channel.send({ embeds: [ticketEmbed], components: [ticketActionRow] });
   if (typeId === 'claim_giveaway' && !autoClaim) {
     const verification = await regularClaimPanel(guild, user.id, channel.id, answers.ign, submittedAt);

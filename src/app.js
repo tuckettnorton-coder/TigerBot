@@ -15,6 +15,7 @@ import { logger, startupLog, shutdownLog } from './utils/logger.js';
 import { checkBirthdays } from './services/birthdayService.js';
 import { processGiveawaySchedules } from './services/giveawayScheduler.js';
 import { cleanupTranscripts } from './services/transcriptStore.js';
+import { processTicketReminders } from './services/ticketReminders.js';
 import { processCloseRequestTimers } from './services/ticketService.js';
 import { processServerBackups } from './services/serverBackupService.js';
 import { processAutoMessages } from './services/autoMessageScheduler.js';
@@ -289,6 +290,7 @@ class TitanBot extends Client {
     cron.schedule('0 6 * * *', runSafeTask('birthday_check', () => checkBirthdays(this)));
     cron.schedule('*/15 * * * *', runSafeTask('counter_update', () => this.updateAllCounters()));
     cron.schedule('* * * * * *', runSafeTask('giveaway_scheduler', () => processGiveawaySchedules(this)));
+    cron.schedule('* * * * *', runSafeTask('ticket_reminders', () => processTicketReminders(this)));
     cron.schedule('* * * * * *', runSafeTask('close_request_timer', () => processCloseRequestTimers(this)));
     cron.schedule('*/10 * * * * *', runSafeTask('auto_message_scheduler', () => processAutoMessages(this)));
   }
